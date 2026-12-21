@@ -54,8 +54,8 @@ const UploadContext = createContext<UploadContextValue>({
 
 export const useUpload = () => useContext(UploadContext);
 
-const CHUNK_SIZE = Math.floor(1.5 * 1024 * 1024); // 1.5 MB per chunk (safe under PHP 2M / ModSecurity / proxy limits)
-const CHUNK_THRESHOLD = Math.floor(1.5 * 1024 * 1024); // Files > 1.5 MB use chunked upload
+const CHUNK_SIZE = 1024 * 1024; // 1 MB per chunk (safe for cPanel/ModSecurity/PHP 2M limits)
+const CHUNK_THRESHOLD = 1024 * 1024; // Files > 1 MB use chunked upload
 
 function sendXhr(
   method: string,
@@ -69,6 +69,7 @@ function sendXhr(
     const xhr = new XMLHttpRequest();
     xhr.open(method, url);
     xhr.withCredentials = true;
+    xhr.timeout = 60_000;
     const token = getAuthToken();
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
@@ -93,6 +94,29 @@ function sendXhr(
     xhr.ontimeout = () => reject(new Error('Upload timed out'));
     xhr.send(body);
   });
+}
+
+async function withRetry<T>(
+  stepLabel: string,
+  isAborted: () => boolean,
+  fn: () => Promise<T>,
+  attempts = 4,
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (isAborted()) throw new Error('Upload cancelled');
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (isAborted() || (err instanceof Error && err.message === 'Upload cancelled')) throw err;
+      if (attempt < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 800 * Math.pow(2, attempt)));
+      }
+    }
+  }
+  const msg = lastErr instanceof Error ? lastErr.message : 'Upload failed';
+  throw new Error(`${msg} (${stepLabel})`);
 }
 
 async function uploadChunked(
@@ -121,20 +145,22 @@ async function uploadChunked(
   const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
   const folder = getUploadFolder();
 
-  const initRes = await sendXhr(
-    'POST',
-    '/api/upload/init',
-    JSON.stringify({
-      name: file.name,
-      size: file.size,
-      totalChunks,
-      album_id: albumId || undefined,
-    }),
-    { 'Content-Type': 'application/json', Accept: 'application/json' },
-    null,
-    (fn) => {
-      currentAbort = fn;
-    },
+  const initRes = await withRetry('init', () => aborted, () =>
+    sendXhr(
+      'POST',
+      '/api/upload/init',
+      JSON.stringify({
+        name: file.name,
+        size: file.size,
+        totalChunks,
+        album_id: albumId || undefined,
+      }),
+      { 'Content-Type': 'application/json', Accept: 'application/json' },
+      null,
+      (fn) => {
+        currentAbort = fn;
+      },
+    ),
   );
   uploadId = initRes.uploadId as string;
 
@@ -142,55 +168,50 @@ async function uploadChunked(
     if (aborted) throw new Error('Upload cancelled');
     const start = i * CHUNK_SIZE;
     const end = Math.min(file.size, start + CHUNK_SIZE);
-    const slice = file.slice(start, end);
+    const slice = new Blob([file.slice(start, end)], { type: 'application/octet-stream' });
 
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (aborted) throw new Error('Upload cancelled');
+    await withRetry(`chunk ${i + 1}/${totalChunks}`, () => aborted, () => {
       const form = new FormData();
-      form.append('upload_id', uploadId);
+      form.append('upload_id', uploadId!);
       form.append('chunk_index', String(i));
-      form.append('chunk', slice, file.name);
-      try {
-        await sendXhr(
-          'POST',
-          '/api/upload/chunk',
-          form,
-          { Accept: 'application/json' },
-          (fraction) => onProgress((i + fraction) / totalChunks),
-          (fn) => {
-            currentAbort = fn;
-          },
-        );
-        lastErr = null;
-        break;
-      } catch (err) {
-        lastErr = err;
-        if (aborted || (err instanceof Error && err.message === 'Upload cancelled')) throw err;
-        if (attempt < 2) await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
-      }
+      form.append('chunk', slice, 'chunk.bin');
+      return sendXhr(
+        'POST',
+        '/api/upload/chunk',
+        form,
+        { Accept: 'application/json' },
+        (fraction) => onProgress((i + fraction) / totalChunks),
+        (fn) => {
+          currentAbort = fn;
+        },
+      );
+    });
+
+    if (i < totalChunks - 1) {
+      await new Promise((r) => setTimeout(r, 100));
     }
-    if (lastErr) throw lastErr;
   }
 
-  const completeRes = await sendXhr(
-    'POST',
-    '/api/upload/complete',
-    JSON.stringify({
-      upload_id: uploadId,
-      name: file.name,
-      mime: file.type || undefined,
-      total_chunks: totalChunks,
-      folder: folder || undefined,
-      album_id: albumId || undefined,
-    }),
-    { 'Content-Type': 'application/json', Accept: 'application/json' },
-    null,
-    (fn) => {
-      currentAbort = fn;
-    },
+  const completeRes = await withRetry('complete', () => aborted, () =>
+    sendXhr(
+      'POST',
+      '/api/upload/complete',
+      JSON.stringify({
+        upload_id: uploadId,
+        name: file.name,
+        mime: file.type || undefined,
+        total_chunks: totalChunks,
+        folder: folder || undefined,
+        album_id: albumId || undefined,
+      }),
+      { 'Content-Type': 'application/json', Accept: 'application/json' },
+      null,
+      (fn) => {
+        currentAbort = fn;
+      },
+    ),
   );
-  if (!completeRes?.files) throw new Error('Upload failed');
+  if (!completeRes?.files) throw new Error('Upload failed (complete)');
   return { files: completeRes.files, duplicates: completeRes.duplicates ?? 0 };
 }
 
