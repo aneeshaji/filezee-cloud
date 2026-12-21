@@ -78,7 +78,7 @@ class AlbumController extends Controller
         if ($deleteFiles) {
             $files = $album->files()->withTrashed()->get();
             foreach ($files as $file) {
-                if ($file->owner_id === $user->id) {
+                if ((string) $file->owner_id === (string) $user->id) {
                     $file->purge();
                 }
             }
