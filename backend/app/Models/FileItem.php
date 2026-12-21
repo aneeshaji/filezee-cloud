@@ -60,24 +60,37 @@ class FileItem extends Model
         Share::where('kind', 'file')->where('file_id', $this->id)->delete();
         Album::where('cover_file_id', $this->id)->update(['cover_file_id' => null]);
         Person::where('cover_file_id', $this->id)->update(['cover_file_id' => null]);
-        foreach (['webp', 'jpg'] as $thumbExt) {
-            $thumbPath = storage_path('app/derived/thumbs/' . $this->id . '.' . $thumbExt);
-            if (is_file($thumbPath)) @unlink($thumbPath);
+        foreach (['thumbs', 'previews'] as $sub) {
+            foreach (['webp', 'jpg'] as $thumbExt) {
+                $derivedPath = storage_path('app/derived/' . $sub . '/' . $this->id . '.' . $thumbExt);
+                if (is_file($derivedPath)) @unlink($derivedPath);
+            }
         }
         $this->forceDelete();
     }
 
-    /** Returns [localPath, mimeType] for a cached small thumbnail, generating it on demand if possible. */
+    /** Returns [localPath, mimeType] for a cached small thumbnail (480px), generating it on demand if possible. */
     public function ensureThumbnail(): ?array
     {
-        $dir = storage_path('app/derived/thumbs');
+        return $this->ensureDerived('thumbs', 480, 82);
+    }
+
+    /** Returns [localPath, mimeType] for a cached screen-sized preview (1600px), generating it on demand if possible. */
+    public function ensurePreview(): ?array
+    {
+        return $this->ensureDerived('previews', 1600, 85);
+    }
+
+    private function ensureDerived(string $subdir, int $maxDim, int $quality): ?array
+    {
+        $dir = storage_path('app/derived/' . $subdir);
         $useWebp = function_exists('imagewebp');
         $ext = $useWebp ? 'webp' : 'jpg';
         $mime = $useWebp ? 'image/webp' : 'image/jpeg';
-        $thumbPath = $dir . DIRECTORY_SEPARATOR . $this->id . '.' . $ext;
+        $derivedPath = $dir . DIRECTORY_SEPARATOR . $this->id . '.' . $ext;
 
-        if (is_file($thumbPath) && filesize($thumbPath) > 0) {
-            return [$thumbPath, $mime];
+        if (is_file($derivedPath) && filesize($derivedPath) > 0) {
+            return [$derivedPath, $mime];
         }
 
         if (!function_exists('imagecreatefromstring') || !Storage::disk($this->disk)->exists($this->path)) {
@@ -111,7 +124,6 @@ class FileItem extends Model
             $h = imagesy($src);
             if ($w <= 0 || $h <= 0) return null;
 
-            $maxDim = 480;
             if ($w > $maxDim || $h > $maxDim) {
                 $scale = min($maxDim / $w, $maxDim / $h);
                 $nw = max(1, (int) round($w * $scale));
@@ -126,11 +138,11 @@ class FileItem extends Model
             }
 
             if (!is_dir($dir)) @mkdir($dir, 0775, true);
-            $ok = $useWebp ? @imagewebp($src, $thumbPath, 82) : @imagejpeg($src, $thumbPath, 82);
-            if ($ok && is_file($thumbPath) && filesize($thumbPath) > 0) {
-                return [$thumbPath, $mime];
+            $ok = $useWebp ? @imagewebp($src, $derivedPath, $quality) : @imagejpeg($src, $derivedPath, $quality);
+            if ($ok && is_file($derivedPath) && filesize($derivedPath) > 0) {
+                return [$derivedPath, $mime];
             }
-            @unlink($thumbPath);
+            @unlink($derivedPath);
             return null;
         } finally {
             imagedestroy($src);

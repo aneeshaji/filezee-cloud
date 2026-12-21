@@ -234,12 +234,14 @@ export function VideoView({ file, media }: { file: FileItem; media: MediaUrls })
 
 function ZoomableImage({
   src,
+  placeholderSrc,
   alt,
   onSwipePrev,
   onSwipeNext,
   onSwipeClose,
 }: {
   src: string;
+  placeholderSrc?: string;
   alt: string;
   onSwipePrev?: () => void;
   onSwipeNext?: () => void;
@@ -400,7 +402,19 @@ function ZoomableImage({
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchEnd}
     >
-      {!loaded && <Loader2 className="absolute size-8 animate-spin text-zinc-600" />}
+      {!loaded && placeholderSrc && (
+        <img
+          src={placeholderSrc}
+          alt=""
+          aria-hidden="true"
+          style={{
+            transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+            opacity: fadeRatio,
+          }}
+          className="pointer-events-none absolute max-h-full max-w-full select-none object-contain blur-sm"
+        />
+      )}
+      {!loaded && <Loader2 className="absolute size-8 animate-spin text-zinc-400" />}
       <img
         key={src}
         src={src}
@@ -743,6 +757,17 @@ export function Lightbox({
     setConfirm(null);
   }, [file?.id]);
 
+  // Preload adjacent images so swiping/stepping to next & previous is instant.
+  useEffect(() => {
+    const neighbors = [items[index - 1], items[index + 1]];
+    for (const neighbor of neighbors) {
+      if (neighbor && neighbor.kind === 'image' && neighbor.hasPreview) {
+        const img = new Image();
+        img.src = media.preview(neighbor.id);
+      }
+    }
+  }, [index, items, media]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -824,6 +849,7 @@ export function Lightbox({
     stage = (
       <ZoomableImage
         src={media.preview(file.id)}
+        placeholderSrc={file.hasThumb ? media.thumb(file.id) : undefined}
         alt={file.name}
         onSwipePrev={canPrev ? () => onIndex(index - 1) : undefined}
         onSwipeNext={canNext ? () => onIndex(index + 1) : undefined}

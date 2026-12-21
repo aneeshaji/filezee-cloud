@@ -363,14 +363,12 @@ class PublicShareController extends Controller
         if (!Storage::disk($file->disk)->exists($file->path)) return response()->json(['error' => 'Missing'], 404);
         if ($mode === 'thumb' || $mode === 'preview') {
             if ($file->kind !== 'image') return response()->json(['error' => 'No thumbnail', 'code' => 'no_thumb'], 404);
-            if ($mode === 'thumb') {
-                $thumb = $file->ensureThumbnail();
-                if ($thumb) {
-                    return response()->file($thumb[0], array_merge([
-                        'Content-Type' => $thumb[1],
-                        'Cache-Control' => !empty($share->password_hash) ? 'private, no-store' : 'private, max-age=86400',
-                    ], $this->securityHeaders()));
-                }
+            $derived = $mode === 'thumb' ? $file->ensureThumbnail() : $file->ensurePreview();
+            if ($derived) {
+                return response()->file($derived[0], array_merge([
+                    'Content-Type' => $derived[1],
+                    'Cache-Control' => !empty($share->password_hash) ? 'private, no-store' : 'private, max-age=86400',
+                ], $this->securityHeaders()));
             }
         }
         if ($mode === 'download') return Storage::disk($file->disk)->download($file->path, $file->name, $this->securityHeaders());

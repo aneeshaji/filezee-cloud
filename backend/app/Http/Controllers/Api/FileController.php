@@ -382,7 +382,22 @@ class FileController extends Controller
 
     public function preview(Request $request, string $id)
     {
-        return $this->thumb($request, $id);
+        $file = FileItem::withTrashed()->find($id);
+        if (!$file) return response()->json(['error' => 'Not found'], 404);
+        if ($file->kind === 'image' && Storage::disk($file->disk)->exists($file->path)) {
+            $preview = $file->ensurePreview();
+            if ($preview) {
+                return response()->file($preview[0], [
+                    'Content-Type' => $preview[1],
+                    'Cache-Control' => 'private, max-age=86400',
+                ]);
+            }
+            return Storage::disk($file->disk)->response($file->path, $file->name, [
+                'Content-Type' => $file->mime ?: 'image/jpeg',
+                'Cache-Control' => 'private, max-age=3600',
+            ]);
+        }
+        return response()->json(['error' => 'No preview', 'code' => 'no_preview'], 404);
     }
 
     public function update(Request $request, string $id)
