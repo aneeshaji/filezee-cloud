@@ -26,22 +26,31 @@ class PublicShareController extends Controller
         $user = $this->user($request);
         if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
         $data = $request->validate([
-            'kind' => ['required','in:file,album'],
-            'fileId' => ['nullable','string'],
-            'albumId' => ['nullable','string'],
-            'title' => ['nullable','string','max:200'],
-            'password' => ['nullable','string','max:200'],
-            'expiresAt' => ['nullable','date'],
-            'allowDownload' => ['nullable','boolean'],
-            'maxViews' => ['nullable','integer','min:1','max:100000'],
+            'kind' => ['required', 'in:file,album'],
+            'fileId' => ['nullable', 'string'],
+            'albumId' => ['nullable', 'string'],
+            'title' => ['nullable', 'string', 'max:200'],
+            'password' => ['nullable', 'string', 'max:200'],
+            'expiresAt' => ['nullable', 'date'],
+            'allowDownload' => ['nullable', 'boolean'],
+            'maxViews' => ['nullable', 'integer', 'min:1', 'max:100000'],
         ]);
+
+        if ($data['kind'] === 'file') {
+            $file = !empty($data['fileId']) ? FileItem::where('owner_id', $user->id)->find($data['fileId']) : null;
+            if (!$file) return response()->json(['error' => 'File not found'], 404);
+        } else {
+            $album = !empty($data['albumId']) ? Album::where('owner_id', $user->id)->find($data['albumId']) : null;
+            if (!$album) return response()->json(['error' => 'Album not found'], 404);
+        }
+
         $share = Share::create([
             'id' => (string) Str::ulid(),
             'owner_id' => $user->id,
             'token' => Str::random(32),
             'kind' => $data['kind'],
-            'file_id' => $data['fileId'] ?? null,
-            'album_id' => $data['albumId'] ?? null,
+            'file_id' => $data['kind'] === 'file' ? ($data['fileId'] ?? null) : null,
+            'album_id' => $data['kind'] === 'album' ? ($data['albumId'] ?? null) : null,
             'title' => $data['title'] ?? null,
             'password_hash' => !empty($data['password']) ? Hash::make($data['password']) : null,
             'expires_at' => $data['expiresAt'] ?? null,
@@ -64,33 +73,60 @@ class PublicShareController extends Controller
     {
         $share = $this->findActive($token);
         $needsPassword = $this->needsPassword($share, $request);
-        $file = $share->kind === 'file' ? FileItem::find($share->file_id) : null;
-        $album = $share->kind === 'album' ? Album::find($share->album_id) : null;
+
+        if (!$needsPassword && $request->hasSession()) {
+            $viewedKey = 'share_viewed_' . $share->id;
+            if (!$request->session()->get($viewedKey)) {
+                $share->increment('view_count');
+                $share->refresh();
+                $request->session()->put($viewedKey, true);
+            }
+        }
+
+        $file = !$needsPassword && $share->kind === 'file' ? FileItem::find($share->file_id) : null;
+        $album = !$needsPassword && $share->kind === 'album' ? Album::find($share->album_id) : null;
         $title = $share->title ?: ($file?->name ?? $album?->name ?? 'Shared');
+        $fileCount = $needsPassword
+            ? null
+            : ($share->kind === 'file' ? ($file ? 1 : 0) : ($album ? $album->files()->count() : 0));
+
         return response()->json([
             'kind' => $share->kind,
             'title' => $title,
+            'description' => $album?->description ?? '',
             'ownerName' => optional($share->owner)->name ?? '',
             'allowDownload' => (bool) $share->allow_download,
             'expiresAt' => optional($share->expires_at)->toISOString(),
             'maxViews' => $share->max_views,
-            'viewCount' => $share->view_count,
+            'viewCount' => (int) $share->view_count,
+            'fileCount' => $fileCount,
             'needsPassword' => $needsPassword,
             'passwordProtected' => !empty($share->password_hash),
             'file' => $file ? $this->fileDto($file) : null,
-            'album' => $album ? ['id'=>$album->id,'name'=>$album->name,'description'=>$album->description ?? ''] : null,
+            'album' => $album ? ['id' => $album->id, 'name' => $album->name, 'description' => $album->description ?? ''] : null,
         ]);
     }
 
     public function unlock(Request $request, string $token)
     {
-        $share = Share::where('token', $token)->firstOrFail();
+        $share = $this->findActive($token);
         $password = (string) $request->input('password', '');
         if (empty($share->password_hash) || Hash::check($password, $share->password_hash)) {
-            if ($request->hasSession()) $request->session()->put('share_unlocked_'.$share->id, true);
+            if ($request->hasSession()) {
+                $request->session()->put('share_unlocked_' . $share->id, true);
+            }
             return response()->json(['ok' => true]);
         }
         return response()->json(['error' => 'Wrong password', 'code' => 'wrong_password'], 401);
+    }
+
+    public function lock(Request $request, string $token)
+    {
+        $share = Share::where('token', $token)->first();
+        if ($share && $request->hasSession()) {
+            $request->session()->forget('share_unlocked_' . $share->id);
+        }
+        return response()->json(['ok' => true]);
     }
 
     public function publicFiles(Request $request, string $token)
@@ -99,12 +135,27 @@ class PublicShareController extends Controller
         if ($this->needsPassword($share, $request)) return response()->json(['error' => 'Password required', 'code' => 'password_required'], 401);
         if ($share->kind === 'file') {
             $file = FileItem::find($share->file_id);
-            $items = $file ? [ $this->fileDto($file) ] : [];
+            $items = $file ? [$this->fileDto($file)] : [];
             return response()->json(['items' => $items, 'total' => count($items), 'limit' => 100, 'offset' => 0, 'hasMore' => false]);
         }
         $album = Album::find($share->album_id);
-        $items = $album ? $album->files()->get()->map(fn ($f) => $this->fileDto($f))->values() : collect();
-        return response()->json(['items' => $items, 'total' => $items->count(), 'limit' => $items->count(), 'offset' => 0, 'hasMore' => false]);
+        if (!$album) {
+            return response()->json(['items' => [], 'total' => 0, 'limit' => 100, 'offset' => 0, 'hasMore' => false]);
+        }
+
+        $limit = min(max((int) $request->input('limit', 60), 1), 500);
+        $offset = max((int) $request->input('offset', 0), 0);
+        $q = $album->files();
+        $total = (clone $q)->count();
+        $items = $q->skip($offset)->take($limit)->get()->map(fn ($f) => $this->fileDto($f))->values();
+
+        return response()->json([
+            'items' => $items,
+            'total' => $total,
+            'limit' => $limit,
+            'offset' => $offset,
+            'hasMore' => $offset + $items->count() < $total,
+        ]);
     }
 
     public function publicFileThumb(Request $request, string $token, string $fileId) { return $this->publicFile($request, $token, $fileId, 'thumb'); }
@@ -114,7 +165,68 @@ class PublicShareController extends Controller
 
     public function publicDownloadAll(Request $request, string $token)
     {
-        return response()->json(['error' => 'Zip download not implemented yet'], 501);
+        $share = $this->findActive($token);
+        if ($this->needsPassword($share, $request)) {
+            return response()->json(['error' => 'Password required', 'code' => 'password_required'], 401);
+        }
+        if (!$share->allow_download) {
+            return response()->json(['error' => 'Downloads disabled'], 403);
+        }
+
+        if ($share->kind === 'file') {
+            $file = FileItem::find($share->file_id);
+            if (!$file || !Storage::disk($file->disk)->exists($file->path)) {
+                return response()->json(['error' => 'Not found'], 404);
+            }
+            return Storage::disk($file->disk)->download($file->path, $file->name);
+        }
+
+        $album = Album::find($share->album_id);
+        if (!$album) {
+            return response()->json(['error' => 'Not found'], 404);
+        }
+
+        $files = $album->files()->get()->filter(fn (FileItem $f) => Storage::disk($f->disk)->exists($f->path))->values();
+        if ($files->isEmpty()) {
+            return response()->json(['error' => 'No files to download'], 404);
+        }
+        if ($files->count() === 1) {
+            $single = $files->first();
+            return Storage::disk($single->disk)->download($single->path, $single->name);
+        }
+
+        if (!class_exists(\ZipArchive::class)) {
+            return response()->json(['error' => 'ZIP downloads are not supported on this server'], 501);
+        }
+
+        $tmpZip = tempnam(sys_get_temp_dir(), 'fz_zip_');
+        if ($tmpZip === false) {
+            return response()->json(['error' => 'Could not create archive'], 500);
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            @unlink($tmpZip);
+            return response()->json(['error' => 'Could not create archive'], 500);
+        }
+
+        $usedNames = [];
+        foreach ($files as $f) {
+            $name = $f->name ?: ($f->id . ($f->ext ? '.' . $f->ext : ''));
+            if (isset($usedNames[$name])) {
+                $usedNames[$name]++;
+                $base = pathinfo($name, PATHINFO_FILENAME);
+                $ext = pathinfo($name, PATHINFO_EXTENSION);
+                $name = $base . ' (' . $usedNames[$name] . ')' . ($ext ? '.' . $ext : '');
+            } else {
+                $usedNames[$name] = 1;
+            }
+            $zip->addFromString($name, Storage::disk($f->disk)->get($f->path));
+        }
+        $zip->close();
+
+        $downloadName = (Str::slug($share->title ?: $album->name ?: 'album') ?: 'album') . '.zip';
+        return response()->download($tmpZip, $downloadName, ['Content-Type' => 'application/zip'])->deleteFileAfterSend(true);
     }
 
     private function publicFile(Request $request, string $token, string $fileId, string $mode)
@@ -131,7 +243,7 @@ class PublicShareController extends Controller
         if ($mode === 'download') return Storage::disk($file->disk)->download($file->path, $file->name);
         return Storage::disk($file->disk)->response($file->path, $file->name, [
             'Content-Type' => $file->mime ?: 'application/octet-stream',
-            'Cache-Control' => 'private, max-age=3600',
+            'Cache-Control' => !empty($share->password_hash) ? 'private, no-store' : 'private, max-age=3600',
         ]);
     }
 
@@ -163,7 +275,7 @@ class PublicShareController extends Controller
         $file = $s->kind === 'file' ? FileItem::find($s->file_id) : null;
         $album = $s->kind === 'album' ? Album::find($s->album_id) : null;
         $expired = $s->expires_at ? $s->expires_at->isPast() : false;
-        $limitReached = $s->max_views ? ($s->view_count >= $s->max_views) : false;
+        $exhausted = $s->max_views ? ($s->view_count >= $s->max_views) : false;
         $revoked = !empty($s->revoked_at);
         return [
             'id' => $s->id,
@@ -172,6 +284,7 @@ class PublicShareController extends Controller
             'fileId' => $s->file_id,
             'albumId' => $s->album_id,
             'title' => $s->title ?: ($file?->name ?? $album?->name ?? 'Shared'),
+            'targetName' => $file?->name ?? $album?->name,
             'allowDownload' => (bool) $s->allow_download,
             'maxViews' => $s->max_views,
             'viewCount' => (int) $s->view_count,
@@ -180,7 +293,8 @@ class PublicShareController extends Controller
             'revokedAt' => optional($s->revoked_at)->toISOString(),
             'hasPassword' => !empty($s->password_hash),
             'expired' => $expired,
-            'active' => !$revoked && !$expired && !$limitReached,
+            'exhausted' => $exhausted,
+            'active' => !$revoked && !$expired && !$exhausted,
             'url' => url('/s/' . $s->token),
             'fileName' => $file?->name,
             'albumName' => $album?->name,

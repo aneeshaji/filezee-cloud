@@ -26,7 +26,8 @@ export const ownerMedia: MediaUrls = {
 };
 
 export function publicMedia(token: string, allowDownload: boolean): MediaUrls {
-  const base = `/api/public/shares/${token}/files`;
+  const encoded = encodeURIComponent(token);
+  const base = `/api/public/shares/${encoded}/files`;
   return {
     mode: 'share',
     thumb: (id) => `${base}/${id}/thumb`,
@@ -36,7 +37,7 @@ export function publicMedia(token: string, allowDownload: boolean): MediaUrls {
     hlsPlaylist: (id) => `${base}/${id}/hls/index.m3u8`,
     hlsSegmentBase: (id) => `${base}/${id}/hls/`,
     requestHls: (id) => api(`${base}/${id}/hls`, { method: 'POST' }),
-    downloadAllUrl: allowDownload ? `/api/public/shares/${token}/download` : null,
+    downloadAllUrl: allowDownload ? `/api/public/shares/${encoded}/download` : null,
   };
 }
 

@@ -59,14 +59,14 @@ function ShareUnavailable({ error }: { error: unknown }) {
     icon = <Link2 className="size-8 text-zinc-400" />;
     title = 'This link was revoked';
     message = 'The owner has turned off this share link. Ask them for a new one if you still need access.';
+  } else if (code === 'limit_reached' || code === 'view_limit') {
+    icon = <Clock className="size-8 text-amber-400" />;
+    title = 'View limit reached';
+    message = 'This share link has been opened as many times as its owner allowed.';
   } else if (code === 'expired' || status === 410) {
     icon = <TimerOff className="size-8 text-amber-400" />;
     title = 'This link has expired';
     message = 'This share link is no longer valid. Ask the owner to create a fresh link.';
-  } else if (code === 'limit_reached') {
-    icon = <Clock className="size-8 text-amber-400" />;
-    title = 'View limit reached';
-    message = 'This share link has been opened as many times as its owner allowed.';
   } else if (status === 404 || code === 'not_found') {
     icon = <Link2 className="size-8 text-zinc-400" />;
     title = 'Link not found';

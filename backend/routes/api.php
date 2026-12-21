@@ -54,9 +54,14 @@ Route::prefix('auth')->group(function () {
 Route::get('/share-links/{token}', [ShareLinkController::class, 'showByToken']);
 
 // Filezee public share (file/album share links used by the UI)
-Route::middleware([\Illuminate\Session\Middleware\StartSession::class])->group(function () {
+Route::middleware([
+    \Illuminate\Cookie\Middleware\EncryptCookies::class,
+    \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+    \Illuminate\Session\Middleware\StartSession::class,
+])->group(function () {
     Route::get('/public/shares/{token}', [PublicShareController::class, 'showPublic']);
     Route::post('/public/shares/{token}/unlock', [PublicShareController::class, 'unlock']);
+    Route::post('/public/shares/{token}/lock', [PublicShareController::class, 'lock']);
     Route::get('/public/shares/{token}/files', [PublicShareController::class, 'publicFiles']);
     Route::get('/public/shares/{token}/files/{fileId}/thumb', [PublicShareController::class, 'publicFileThumb']);
     Route::get('/public/shares/{token}/files/{fileId}/preview', [PublicShareController::class, 'publicFilePreview']);
