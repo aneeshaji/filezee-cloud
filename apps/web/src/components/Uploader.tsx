@@ -54,8 +54,8 @@ const UploadContext = createContext<UploadContextValue>({
 
 export const useUpload = () => useContext(UploadContext);
 
-const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB per chunk (safe for cPanel/Cloudflare/PHP limits)
-const CHUNK_THRESHOLD = 8 * 1024 * 1024; // Files > 8 MB use chunked upload
+const CHUNK_SIZE = Math.floor(1.5 * 1024 * 1024); // 1.5 MB per chunk (safe under PHP 2M / ModSecurity / proxy limits)
+const CHUNK_THRESHOLD = Math.floor(1.5 * 1024 * 1024); // Files > 1.5 MB use chunked upload
 
 function sendXhr(
   method: string,
@@ -194,7 +194,7 @@ async function uploadChunked(
   return { files: completeRes.files, duplicates: completeRes.duplicates ?? 0 };
 }
 
-function uploadWithProgress(
+async function uploadWithProgress(
   file: File,
   onProgress: (fraction: number) => void,
   registerAbort: (fn: () => void) => void,
@@ -203,25 +203,44 @@ function uploadWithProgress(
   if (file.size > CHUNK_THRESHOLD) {
     return uploadChunked(file, onProgress, registerAbort, albumId);
   }
-  const form = new FormData();
-  form.append('file', file, file.name);
-  const folder = getUploadFolder();
-  if (folder) form.append('folder', folder);
-  if (albumId) form.append('album_id', albumId);
-  return sendXhr(
-    'POST',
-    '/api/upload',
-    form,
-    { Accept: 'application/json' },
-    onProgress,
-    registerAbort,
-  ).then((body) => {
-    if (!body?.files) throw new Error(body?.error ?? body?.message ?? 'Upload failed');
-    return { files: body.files, duplicates: body.duplicates ?? 0 };
+  let aborted = false;
+  let currentAbort: (() => void) | null = null;
+  registerAbort(() => {
+    aborted = true;
+    currentAbort?.();
   });
+
+  const folder = getUploadFolder();
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (aborted) throw new Error('Upload cancelled');
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (folder) form.append('folder', folder);
+    if (albumId) form.append('album_id', albumId);
+    try {
+      const body = await sendXhr(
+        'POST',
+        '/api/upload',
+        form,
+        { Accept: 'application/json' },
+        onProgress,
+        (fn) => {
+          currentAbort = fn;
+        },
+      );
+      if (!body?.files) throw new Error(body?.error ?? body?.message ?? 'Upload failed');
+      return { files: body.files, duplicates: body.duplicates ?? 0 };
+    } catch (err) {
+      lastErr = err;
+      if (aborted || (err instanceof Error && err.message === 'Upload cancelled')) throw err;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Upload failed');
 }
 
-const CONCURRENCY = 2;
+const CONCURRENCY = 1;
 const UPLOAD_FOLDER_KEY = 'filezee_upload_folder';
 
 export function getUploadFolder(): string {
@@ -251,13 +270,37 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...update } : u)));
   }, []);
 
-  const refreshLists = useCallback((albumId?: string) => {
+  const refreshTimerRef = useRef<number | null>(null);
+  const pendingAlbumsRef = useRef(new Set<string>());
+
+  const flushRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
     queryClient.invalidateQueries({ queryKey: ['files'] });
     queryClient.invalidateQueries({ queryKey: ['stats'] });
     queryClient.invalidateQueries({ queryKey: ['albums'] });
     queryClient.invalidateQueries({ queryKey: ['map'] });
-    if (albumId) queryClient.invalidateQueries({ queryKey: ['album', albumId] });
+    for (const aid of pendingAlbumsRef.current) {
+      queryClient.invalidateQueries({ queryKey: ['album', aid] });
+    }
+    pendingAlbumsRef.current.clear();
   }, [queryClient]);
+
+  const refreshLists = useCallback(
+    (albumId?: string, immediate = false) => {
+      if (albumId) pendingAlbumsRef.current.add(albumId);
+      if (immediate) {
+        flushRefresh();
+        return;
+      }
+      if (refreshTimerRef.current === null) {
+        refreshTimerRef.current = window.setTimeout(flushRefresh, 2000);
+      }
+    },
+    [flushRefresh],
+  );
 
   const pump = useCallback(() => {
     while (activeRef.current < CONCURRENCY && queueRef.current.length) {
@@ -288,7 +331,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               'info',
             );
           }
-          refreshLists(next.albumId);
+          refreshLists(next.albumId, queueRef.current.length === 0);
         })
         .catch((error: Error) => {
           patch(next.key, { status: 'error', error: error.message });

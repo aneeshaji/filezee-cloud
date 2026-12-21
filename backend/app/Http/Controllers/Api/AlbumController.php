@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Album;
 use App\Models\FileItem;
+use App\Models\Share;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -74,6 +75,7 @@ class AlbumController extends Controller
         $album = Album::where('owner_id', $user->id)->find($id);
         if (!$album) return response()->json(['error' => 'Not found'], 404);
         $album->files()->detach();
+        Share::where('kind', 'album')->where('album_id', $album->id)->delete();
         $album->delete();
         return response()->json(['ok' => true]);
     }
