@@ -232,16 +232,49 @@ export function VideoView({ file, media }: { file: FileItem; media: MediaUrls })
 /* Zoomable / pannable image                                           */
 /* ------------------------------------------------------------------ */
 
-function ZoomableImage({ src, alt }: { src: string; alt: string }) {
+function ZoomableImage({
+  src,
+  alt,
+  onSwipePrev,
+  onSwipeNext,
+  onSwipeClose,
+}: {
+  src: string;
+  alt: string;
+  onSwipePrev?: () => void;
+  onSwipeNext?: () => void;
+  onSwipeClose?: () => void;
+}) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [swipeOffset, setSwipeOffset] = useState({ x: 0, y: 0 });
   const [loaded, setLoaded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const touchRef = useRef<{
+    mode: 'none' | 'pan' | 'swipe-x' | 'swipe-y' | 'pinch';
+    startX: number;
+    startY: number;
+    startTime: number;
+    ox: number;
+    oy: number;
+    pinchDist: number;
+    pinchScale: number;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    ox: 0,
+    oy: 0,
+    pinchDist: 0,
+    pinchScale: 1,
+  });
 
   useEffect(() => {
     setScale(1);
     setOffset({ x: 0, y: 0 });
+    setSwipeOffset({ x: 0, y: 0 });
     setLoaded(false);
   }, [src]);
 
@@ -252,7 +285,7 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLImageElement>) => {
-    if (scale <= 1) return;
+    if (e.pointerType === 'touch' || scale <= 1) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
     setDragging(true);
@@ -267,10 +300,105 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
     setDragging(false);
   };
 
+  const touchDist = (t1: React.Touch, t2: React.Touch) =>
+    Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dist = touchDist(e.touches[0], e.touches[1]);
+      touchRef.current = {
+        ...touchRef.current,
+        mode: 'pinch',
+        pinchDist: dist,
+        pinchScale: scale,
+      };
+      setSwipeOffset({ x: 0, y: 0 });
+      setDragging(true);
+      return;
+    }
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchRef.current = {
+        mode: scale > 1 ? 'pan' : 'none',
+        startX: t.clientX,
+        startY: t.clientY,
+        startTime: Date.now(),
+        ox: offset.x,
+        oy: offset.y,
+        pinchDist: 0,
+        pinchScale: scale,
+      };
+      setDragging(true);
+    }
+  };
+
+  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const st = touchRef.current;
+    if (e.touches.length === 2 && st.mode === 'pinch' && st.pinchDist > 0) {
+      const dist = touchDist(e.touches[0], e.touches[1]);
+      const next = Math.max(1, Math.min(5, st.pinchScale * (dist / st.pinchDist)));
+      setScale(next);
+      if (next === 1) setOffset({ x: 0, y: 0 });
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+
+    if (st.mode === 'pan') {
+      setOffset({ x: st.ox + dx, y: st.oy + dy });
+      return;
+    }
+
+    if (st.mode === 'none') {
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        st.mode = Math.abs(dx) >= Math.abs(dy) ? 'swipe-x' : 'swipe-y';
+      }
+    }
+
+    if (st.mode === 'swipe-x') {
+      const atEdge = (dx > 0 && !onSwipePrev) || (dx < 0 && !onSwipeNext);
+      setSwipeOffset({ x: atEdge ? dx * 0.25 : dx, y: 0 });
+    } else if (st.mode === 'swipe-y' && onSwipeClose && dy > 0) {
+      setSwipeOffset({ x: 0, y: dy });
+    }
+  };
+
+  const onTouchEnd = () => {
+    const st = touchRef.current;
+    setDragging(false);
+
+    if (st.mode === 'swipe-x') {
+      const dt = Math.max(1, Date.now() - st.startTime);
+      const velocity = Math.abs(swipeOffset.x) / dt;
+      if (swipeOffset.x < -55 || (swipeOffset.x < -25 && velocity > 0.35)) {
+        onSwipeNext?.();
+      } else if (swipeOffset.x > 55 || (swipeOffset.x > 25 && velocity > 0.35)) {
+        onSwipePrev?.();
+      }
+    } else if (st.mode === 'swipe-y') {
+      if (swipeOffset.y > 90) {
+        onSwipeClose?.();
+      }
+    }
+
+    touchRef.current.mode = 'none';
+    setSwipeOffset({ x: 0, y: 0 });
+  };
+
+  const tx = scale > 1 ? offset.x : swipeOffset.x;
+  const ty = scale > 1 ? offset.y : swipeOffset.y;
+  const fadeRatio = swipeOffset.y > 0 ? Math.max(0.45, 1 - swipeOffset.y / 320) : 1;
+
   return (
     <div
       className="relative flex h-full w-full touch-none items-center justify-center overflow-hidden"
       onDoubleClick={() => zoom(scale > 1 ? 1 : 2.5)}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
     >
       {!loaded && <Loader2 className="absolute size-8 animate-spin text-zinc-600" />}
       <img
@@ -284,16 +412,21 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         style={{
-          transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-          transition: dragging ? 'none' : 'transform 160ms ease-out',
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+          opacity: loaded ? fadeRatio : 0,
+          transition: dragging ? 'none' : 'transform 180ms ease-out, opacity 180ms ease-out',
         }}
         className={clsx(
           'max-h-full max-w-full select-none object-contain shadow-2xl will-change-transform',
-          loaded ? 'opacity-100' : 'opacity-0',
           scale > 1 ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : '',
         )}
       />
-      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-white/10 bg-black/65 p-1 backdrop-blur">
+      <div
+        className={clsx(
+          'absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 items-center gap-1 rounded-xl border border-white/10 bg-black/75 p-1 backdrop-blur',
+          scale > 1 ? 'flex' : 'hidden sm:flex',
+        )}
+      >
         <button type="button" className="btn-icon p-1.5" onClick={() => zoom(scale / 1.5)} disabled={scale <= 1} title="Zoom out" aria-label="Zoom out">
           <ZoomOut className="size-4" />
         </button>
@@ -683,9 +816,20 @@ export function Lightbox({
 
   const downloadUrl = media.download ? media.download(file.id) : null;
 
+  const canPrev = index > 0;
+  const canNext = index < items.length - 1;
+
   let stage: React.ReactNode;
   if (file.kind === 'image') {
-    stage = <ZoomableImage src={media.preview(file.id)} alt={file.name} />;
+    stage = (
+      <ZoomableImage
+        src={media.preview(file.id)}
+        alt={file.name}
+        onSwipePrev={canPrev ? () => onIndex(index - 1) : undefined}
+        onSwipeNext={canNext ? () => onIndex(index + 1) : undefined}
+        onSwipeClose={!standalone ? onClose : undefined}
+      />
+    );
   } else if (file.kind === 'video') {
     stage = <VideoView key={file.id} file={file} media={media} />;
   } else if (file.kind === 'audio') {
@@ -721,7 +865,7 @@ export function Lightbox({
   return createPortal(
     <div className="fixed inset-0 z-[80] flex flex-col bg-black/95 backdrop-blur-md animate-fade-in" role="dialog" aria-modal="true" aria-label="Media viewer">
       {/* Top bar */}
-      <div className="relative z-30 flex h-14 shrink-0 items-center gap-1 px-2 sm:px-4">
+      <div className="relative z-30 flex h-14 shrink-0 items-center gap-1 border-b border-white/5 bg-black/60 px-2.5 pt-[env(safe-area-inset-top)] sm:px-4">
         {standalone && (
           <div className="mr-2 flex shrink-0 items-center gap-1.5" title="Shared via Filezee">
             <div className="flex size-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500">
@@ -781,11 +925,11 @@ export function Lightbox({
 
       {/* Stage + info */}
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative flex min-w-0 flex-1 items-center justify-center p-2 sm:p-5">
-          {index > 0 && (
+        <div className="relative flex min-w-0 flex-1 items-center justify-center p-0 sm:p-5">
+          {canPrev && (
             <button
               type="button"
-              className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-white/10 bg-black/50 p-2 text-white backdrop-blur transition hover:bg-white/15 sm:left-4"
+              className="absolute left-4 top-1/2 z-10 hidden -translate-y-1/2 rounded-full border border-white/10 bg-black/55 p-2 text-white backdrop-blur transition hover:bg-white/15 sm:flex"
               onClick={() => onIndex(index - 1)}
               aria-label="Previous item"
             >
@@ -793,10 +937,10 @@ export function Lightbox({
             </button>
           )}
           {stage}
-          {index < items.length - 1 && (
+          {canNext && (
             <button
               type="button"
-              className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full border border-white/10 bg-black/50 p-2 text-white backdrop-blur transition hover:bg-white/15 sm:right-4"
+              className="absolute right-4 top-1/2 z-10 hidden -translate-y-1/2 rounded-full border border-white/10 bg-black/55 p-2 text-white backdrop-blur transition hover:bg-white/15 sm:flex"
               onClick={() => onIndex(index + 1)}
               aria-label="Next item"
             >
@@ -806,7 +950,13 @@ export function Lightbox({
         </div>
 
         {infoOpen && (
-          <aside className="absolute inset-y-0 right-0 z-20 w-[min(92vw,360px)] overflow-y-auto border-l border-white/10 bg-zinc-950/95 p-4 backdrop-blur-xl lg:static lg:z-auto lg:shrink-0 lg:bg-zinc-950/70">
+          <aside className="absolute inset-y-0 right-0 z-20 w-full overflow-y-auto border-l border-white/10 bg-zinc-950/95 p-4 backdrop-blur-xl sm:w-[360px] lg:static lg:z-auto lg:shrink-0 lg:bg-zinc-950/70">
+            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5 lg:hidden">
+              <span className="text-xs font-semibold uppercase tracking-widest text-zinc-400">Details</span>
+              <button type="button" className="btn-icon p-1.5" onClick={() => setInfoOpen(false)} aria-label="Close details">
+                <X className="size-4" />
+              </button>
+            </div>
             <InfoPanel file={file} detail={detail} media={media} />
           </aside>
         )}
