@@ -120,6 +120,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/persons/{id}', [PersonController::class, 'destroy']);
 
     Route::post('/shares', [PublicShareController::class, 'store']);
+    Route::patch('/shares/{id}', [PublicShareController::class, 'update']);
     Route::delete('/shares/{id}', [PublicShareController::class, 'destroy']);
 
     Route::patch('/settings', [SettingsController::class, 'updateSettings']);

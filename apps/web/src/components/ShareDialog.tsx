@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Clock, Copy, ExternalLink, Link2, Lock, Share2, Trash2 } from 'lucide-react';
+import { Check, Clock, Copy, ExternalLink, KeyRound, Link2, Lock, Share2, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { formatDateTime } from '../lib/format';
@@ -41,6 +41,9 @@ export function ShareDialog({
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<Share | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingPwId, setEditingPwId] = useState<string | null>(null);
+  const [editingPwValue, setEditingPwValue] = useState('');
+  const [savingPw, setSavingPw] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -51,6 +54,8 @@ export function ShareDialog({
     setAllowDownload(true);
     setMaxViews('');
     setCreated(null);
+    setEditingPwId(null);
+    setEditingPwValue('');
   }, [open, target]);
 
   const sharesQuery = useQuery({
@@ -132,6 +137,28 @@ export function ShareDialog({
       toast('Share link revoked', 'success');
     } catch (error) {
       toast((error as Error).message, 'error');
+    }
+  };
+
+  const updateSharePassword = async (shareId: string, remove = false) => {
+    if (!remove && editingPwValue.length < 4) {
+      toast('Password must be at least 4 characters', 'error');
+      return;
+    }
+    setSavingPw(true);
+    try {
+      await api(`/api/shares/${shareId}`, {
+        method: 'PATCH',
+        body: { password: remove ? null : editingPwValue },
+      });
+      queryClient.invalidateQueries({ queryKey: ['shares'] });
+      toast(remove ? 'Password removed' : 'Share password updated', 'success');
+      setEditingPwId(null);
+      setEditingPwValue('');
+    } catch (error) {
+      toast((error as Error).message, 'error');
+    } finally {
+      setSavingPw(false);
     }
   };
 
@@ -250,23 +277,66 @@ export function ShareDialog({
               <div className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Active links for this {target?.kind}</div>
               <div className="space-y-2">
                 {existing.map((share) => (
-                  <div key={share.id} className="flex items-center gap-2 rounded-lg border border-white/5 bg-zinc-950/40 px-3 py-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-xs text-zinc-300">
-                        {share.hasPassword && <Lock className="size-3 text-amber-400" />}
-                        <span className="truncate">{share.title}</span>
-                        {!share.active && <span className="chip bg-zinc-800 text-zinc-400">{share.expired ? 'Expired' : 'Limit reached'}</span>}
+                  <div key={share.id} className="rounded-lg border border-white/5 bg-zinc-950/40 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs text-zinc-300">
+                          {share.hasPassword && <Lock className="size-3 text-amber-400" />}
+                          <span className="truncate">{share.title}</span>
+                          {!share.active && <span className="chip bg-zinc-800 text-zinc-400">{share.expired ? 'Expired' : 'Limit reached'}</span>}
+                        </div>
+                        <div className="truncate text-[11px] text-zinc-500">
+                          {share.expiresAt ? `Expires ${formatDateTime(share.expiresAt)}` : 'No expiry'} · {share.viewCount} view{share.viewCount === 1 ? '' : 's'}
+                        </div>
                       </div>
-                      <div className="truncate text-[11px] text-zinc-500">
-                        {share.expiresAt ? `Expires ${formatDateTime(share.expiresAt)}` : 'No expiry'} · {share.viewCount} view{share.viewCount === 1 ? '' : 's'}
-                      </div>
+                      <button
+                        type="button"
+                        className="btn-icon p-1.5"
+                        onClick={() => {
+                          setEditingPwId(editingPwId === share.id ? null : share.id);
+                          setEditingPwValue('');
+                        }}
+                        title={share.hasPassword ? 'Change password' : 'Set password'}
+                      >
+                        <KeyRound className="size-4" />
+                      </button>
+                      <button type="button" className="btn-icon p-1.5" onClick={() => copy(share)} title="Copy link">
+                        {copiedId === share.id ? <Check className="size-4 text-emerald-400" /> : <Copy className="size-4" />}
+                      </button>
+                      <button type="button" className="btn-icon p-1.5 hover:bg-red-500/15 hover:text-red-300" onClick={() => revoke(share)} title="Revoke link">
+                        <Trash2 className="size-4" />
+                      </button>
                     </div>
-                    <button type="button" className="btn-icon p-1.5" onClick={() => copy(share)} title="Copy link">
-                      {copiedId === share.id ? <Check className="size-4 text-emerald-400" /> : <Copy className="size-4" />}
-                    </button>
-                    <button type="button" className="btn-icon p-1.5 hover:bg-red-500/15 hover:text-red-300" onClick={() => revoke(share)} title="Revoke link">
-                      <Trash2 className="size-4" />
-                    </button>
+                    {editingPwId === share.id && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          className="input h-8 min-w-0 flex-1 py-1 text-xs"
+                          value={editingPwValue}
+                          onChange={(e) => setEditingPwValue(e.target.value)}
+                          placeholder="New password (min 4 chars)"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary h-8 px-2.5 text-xs"
+                          onClick={() => void updateSharePassword(share.id, false)}
+                          disabled={savingPw || editingPwValue.length < 4}
+                        >
+                          Save
+                        </button>
+                        {share.hasPassword && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost h-8 px-2 text-xs text-red-300 hover:bg-red-500/15"
+                            onClick={() => void updateSharePassword(share.id, true)}
+                            disabled={savingPw}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

@@ -60,6 +60,43 @@ class PublicShareController extends Controller
         return response()->json(['share' => $this->dto($share)], 201);
     }
 
+    public function update(Request $request, string $id)
+    {
+        $user = $this->user($request);
+        if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
+
+        $query = ($user->role ?? 'user') === 'admin'
+            ? Share::query()
+            : Share::where('owner_id', $user->id);
+        $share = $query->findOrFail($id);
+
+        $data = $request->validate([
+            'password' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'title' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'allowDownload' => ['sometimes', 'boolean'],
+            'expiresAt' => ['sometimes', 'nullable', 'date'],
+            'maxViews' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100000'],
+        ]);
+
+        if (array_key_exists('password', $data)) {
+            $pw = (string) ($data['password'] ?? '');
+            if ($pw === '') {
+                $share->password_hash = null;
+            } elseif (strlen($pw) < 4) {
+                return response()->json(['message' => 'Password must be at least 4 characters.'], 422);
+            } else {
+                $share->password_hash = Hash::make($pw);
+            }
+        }
+        if (array_key_exists('title', $data)) $share->title = $data['title'];
+        if (array_key_exists('allowDownload', $data)) $share->allow_download = (bool) $data['allowDownload'];
+        if (array_key_exists('expiresAt', $data)) $share->expires_at = $data['expiresAt'];
+        if (array_key_exists('maxViews', $data)) $share->max_views = $data['maxViews'];
+
+        $share->save();
+        return response()->json(['share' => $this->dto($share)]);
+    }
+
     public function destroy(Request $request, string $id)
     {
         $user = $this->user($request);
@@ -116,7 +153,7 @@ class PublicShareController extends Controller
         if (empty($share->password_hash) || Hash::check($password, $share->password_hash)) {
             if ($request->hasSession()) {
                 $request->session()->migrate(true);
-                $request->session()->put('share_unlocked_' . $share->id, true);
+                $request->session()->put('share_unlocked_' . $share->id, hash('sha256', (string) $share->password_hash));
             }
             return response()->json(['ok' => true])->withHeaders($this->securityHeaders());
         }
@@ -293,7 +330,9 @@ class PublicShareController extends Controller
     private function needsPassword(Share $share, Request $request): bool
     {
         if (empty($share->password_hash)) return false;
-        return !($request->hasSession() && $request->session()->get('share_unlocked_'.$share->id));
+        if (!$request->hasSession()) return true;
+        $stored = (string) $request->session()->get('share_unlocked_' . $share->id, '');
+        return !hash_equals(hash('sha256', (string) $share->password_hash), $stored);
     }
 
     private function dto(Share $s): array {

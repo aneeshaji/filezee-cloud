@@ -10,6 +10,7 @@ import {
   Eye,
   File as FileIcon,
   Folder,
+  KeyRound,
   Link2,
   Loader2,
   Lock,
@@ -21,7 +22,7 @@ import { api } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { formatDateTime, relativeTime } from '../lib/format';
 import type { Share } from '../lib/types';
-import { ConfirmDialog } from '../components/Modal';
+import { ConfirmDialog, Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 
 type Tab = 'active' | 'all' | 'inactive';
@@ -40,6 +41,9 @@ export function SharesPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Share | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [passwordTarget, setPasswordTarget] = useState<Share | null>(null);
+  const [nextPassword, setNextPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const sharesQuery = useQuery({
     queryKey: ['shares'],
@@ -73,6 +77,35 @@ export function SharesPage() {
       toast((error as Error).message, 'error');
     } finally {
       setRevoking(false);
+    }
+  };
+
+  const openPasswordModal = (share: Share) => {
+    setPasswordTarget(share);
+    setNextPassword('');
+  };
+
+  const savePassword = async (remove = false) => {
+    if (!passwordTarget) return;
+    const value = remove ? '' : nextPassword;
+    if (!remove && value.length < 4) {
+      toast('Password must be at least 4 characters', 'error');
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await api(`/api/shares/${passwordTarget.id}`, {
+        method: 'PATCH',
+        body: { password: remove ? null : value },
+      });
+      queryClient.invalidateQueries({ queryKey: ['shares'] });
+      toast(remove ? 'Password removed from share link' : 'Share password updated', 'success');
+      setPasswordTarget(null);
+      setNextPassword('');
+    } catch (error) {
+      toast((error as Error).message, 'error');
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -202,6 +235,10 @@ export function SharesPage() {
                           {copiedId === share.id ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
                           {copiedId === share.id ? 'Copied' : 'Copy'}
                         </button>
+                        <button type="button" className="btn btn-secondary h-8 px-2.5 text-xs" onClick={() => openPasswordModal(share)}>
+                          <KeyRound className="size-3.5" />
+                          {share.hasPassword ? 'Change password' : 'Set password'}
+                        </button>
                         <a className="btn btn-ghost h-8 px-2.5 text-xs" href={share.url} target="_blank" rel="noreferrer">
                           <ExternalLink className="size-3.5" /> Open
                         </a>
@@ -224,6 +261,63 @@ export function SharesPage() {
           })}
         </div>
       )}
+
+      <Modal
+        open={passwordTarget !== null}
+        onClose={() => {
+          if (!savingPassword) setPasswordTarget(null);
+        }}
+        title={passwordTarget?.hasPassword ? 'Change share password' : 'Set share password'}
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            {passwordTarget?.hasPassword ? (
+              <button
+                type="button"
+                className="btn btn-ghost text-xs text-red-300 hover:bg-red-500/15 hover:text-red-200"
+                onClick={() => void savePassword(true)}
+                disabled={savingPassword}
+              >
+                Remove password
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setPasswordTarget(null)} disabled={savingPassword}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void savePassword(false)}
+                disabled={savingPassword || nextPassword.length < 4}
+              >
+                {savingPassword ? 'Saving…' : 'Save password'}
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <p className="mb-3 text-xs text-zinc-400">
+          {passwordTarget?.hasPassword
+            ? 'Updating the password immediately requires visitors to unlock the link again.'
+            : 'Require visitors to enter a password before viewing this link.'}
+        </p>
+        <label className="label" htmlFor="edit-share-password">New password</label>
+        <input
+          id="edit-share-password"
+          type="password"
+          autoFocus
+          autoComplete="new-password"
+          className="input"
+          value={nextPassword}
+          onChange={(e) => setNextPassword(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && nextPassword.length >= 4) void savePassword(false);
+          }}
+          placeholder="At least 4 characters"
+        />
+      </Modal>
 
       <ConfirmDialog
         open={revokeTarget !== null}
