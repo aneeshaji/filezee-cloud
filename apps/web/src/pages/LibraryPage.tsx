@@ -138,7 +138,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [deleteAlbumOpen, setDeleteAlbumOpen] = useState(false);
-  const [deleteAlbumFiles, setDeleteAlbumFiles] = useState(false);
+  const [deleteAlbumFiles, setDeleteAlbumFiles] = useState(true);
   const [zipping, setZipping] = useState(false);
   const lastIndexRef = useRef<number | null>(null);
   const itemsRef = useRef(items);
@@ -284,7 +284,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
         queryClient.invalidateQueries({ queryKey: ['map'] });
       }
       toast(deleteAlbumFiles ? 'Album and its files permanently deleted' : 'Album deleted — files were kept', 'success');
-      setDeleteAlbumFiles(false);
+      setDeleteAlbumFiles(true);
       navigate('/albums');
     } catch (error) {
       toast((error as Error).message, 'error');
@@ -567,7 +567,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
         open={deleteAlbumOpen}
         onClose={() => {
           setDeleteAlbumOpen(false);
-          setDeleteAlbumFiles(false);
+          setDeleteAlbumFiles(true);
         }}
         onConfirm={deleteAlbum}
         title="Delete album?"

@@ -54,8 +54,8 @@ const UploadContext = createContext<UploadContextValue>({
 
 export const useUpload = () => useContext(UploadContext);
 
-const CHUNK_SIZE = 512 * 1024; // 512 KB raw binary per chunk (avoids WAF/multipart/size limits)
-const CHUNK_THRESHOLD = 512 * 1024; // Files > 512 KB use chunked upload
+const CHUNK_SIZE = Math.floor(1.5 * 1024 * 1024); // 1.5 MB raw binary per chunk (fast & safe)
+const CHUNK_THRESHOLD = Math.floor(1.5 * 1024 * 1024); // Files > 1.5 MB use chunked upload
 
 function sendXhr(
   method: string,
@@ -184,10 +184,6 @@ async function uploadChunked(
         },
       ),
     );
-
-    if (i < totalChunks - 1) {
-      await new Promise((r) => setTimeout(r, 120));
-    }
   }
 
   const completeRes = await withRetry('complete', () => aborted, () =>
@@ -259,7 +255,7 @@ async function uploadWithProgress(
   throw lastErr instanceof Error ? lastErr : new Error('Upload failed');
 }
 
-const CONCURRENCY = 1;
+const CONCURRENCY = 2;
 const UPLOAD_FOLDER_KEY = 'filezee_upload_folder';
 
 export function getUploadFolder(): string {
@@ -286,7 +282,18 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const lastProgressAtRef = useRef(new Map<string, number>());
+
   const patch = useCallback((key: string, update: Partial<UploadEntry>) => {
+    // Throttle progress-only updates to ~6 fps so large batches never lag the UI.
+    if (update.status === undefined && update.progress !== undefined) {
+      const now = Date.now();
+      const prev = lastProgressAtRef.current.get(key) ?? 0;
+      if (now - prev < 150) return;
+      lastProgressAtRef.current.set(key, now);
+    } else {
+      lastProgressAtRef.current.delete(key);
+    }
     setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...update } : u)));
   }, []);
 
@@ -316,7 +323,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (refreshTimerRef.current === null) {
-        refreshTimerRef.current = window.setTimeout(flushRefresh, 2000);
+        refreshTimerRef.current = window.setTimeout(flushRefresh, 5000);
       }
     },
     [flushRefresh],
@@ -430,10 +437,54 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     [uploads, addFiles, openPicker, clearFinished],
   );
 
-  const active = uploads.filter((u) => u.status === 'queued' || u.status === 'uploading').length;
-  const uploadingNow = uploads.filter((u) => u.status === 'uploading').length;
-  const failedCount = uploads.filter((u) => u.status === 'error').length;
-  const finished = uploads.filter((u) => u.status === 'done' || u.status === 'duplicate' || u.status === 'error');
+  const { active, uploadingNow, failedCount, finishedCount, visibleUploads, hiddenQueuedCount } = useMemo(() => {
+    let activeCount = 0;
+    let uploadingCount = 0;
+    let errCount = 0;
+    let doneCount = 0;
+    const priority: UploadEntry[] = [];
+    const recentDone: UploadEntry[] = [];
+    const queued: UploadEntry[] = [];
+
+    for (const u of uploads) {
+      if (u.status === 'uploading') {
+        activeCount++;
+        uploadingCount++;
+        priority.push(u);
+      } else if (u.status === 'queued') {
+        activeCount++;
+        queued.push(u);
+      } else if (u.status === 'error') {
+        errCount++;
+        doneCount++;
+        priority.push(u);
+      } else {
+        doneCount++;
+        recentDone.push(u);
+      }
+    }
+
+    // Cap rendered DOM rows to keep 300+ file batches completely smooth.
+    const maxVisible = 30;
+    const shown: UploadEntry[] = [...priority];
+    for (const q of queued) {
+      if (shown.length >= maxVisible) break;
+      shown.push(q);
+    }
+    if (shown.length < maxVisible) {
+      const remainingSlots = maxVisible - shown.length;
+      shown.push(...recentDone.slice(-remainingSlots));
+    }
+
+    return {
+      active: activeCount,
+      uploadingNow: uploadingCount,
+      failedCount: errCount,
+      finishedCount: doneCount,
+      visibleUploads: shown,
+      hiddenQueuedCount: Math.max(0, queued.length - shown.filter((u) => u.status === 'queued').length),
+    };
+  }, [uploads]);
 
   return (
     <UploadContext.Provider value={value}>
@@ -491,7 +542,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           </div>
 
           <div className="max-h-64 overflow-y-auto px-4 py-2">
-            {uploads.map((u) => (
+            {visibleUploads.map((u) => (
               <div key={u.key} className="flex items-center gap-2.5 py-1.5">
                 {(u.status === 'done' || u.status === 'duplicate') && u.thumbUrl && (
                   <img
@@ -532,9 +583,14 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                 {u.status === 'uploading' && <Loader2 className="size-4 shrink-0 animate-spin text-indigo-400" />}
               </div>
             ))}
+            {hiddenQueuedCount > 0 && (
+              <div className="py-1.5 text-center text-[11px] text-zinc-500">
+                + {hiddenQueuedCount} more queued…
+              </div>
+            )}
           </div>
 
-          {active === 0 && finished.length > 0 && (
+          {active === 0 && finishedCount > 0 && (
             <div className="flex items-center justify-end gap-2 border-t border-white/5 px-4 py-2">
               {failedCount > 0 && (
                 <button type="button" className="btn btn-secondary h-7 px-2.5 py-0 text-xs" onClick={retryFailed}>

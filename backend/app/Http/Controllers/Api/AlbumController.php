@@ -76,9 +76,11 @@ class AlbumController extends Controller
         if (!$album) return response()->json(['error' => 'Not found'], 404);
         $deleteFiles = $request->boolean('deleteFiles') || $request->boolean('delete_files');
         if ($deleteFiles) {
-            $files = $album->files()->withTrashed()->where('owner_id', $user->id)->get();
+            $files = $album->files()->withTrashed()->get();
             foreach ($files as $file) {
-                $file->purge();
+                if ($file->owner_id === $user->id) {
+                    $file->purge();
+                }
             }
         } else {
             $album->files()->detach();

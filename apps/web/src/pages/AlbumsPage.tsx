@@ -26,7 +26,7 @@ export function AlbumsPage() {
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Album | null>(null);
-  const [deleteAlbumFiles, setDeleteAlbumFiles] = useState(false);
+  const [deleteAlbumFiles, setDeleteAlbumFiles] = useState(true);
   const [shareTarget, setShareTarget] = useState<Album | null>(null);
 
   const create = async () => {
@@ -63,7 +63,7 @@ export function AlbumsPage() {
       }
       toast(deleteAlbumFiles ? 'Album and its files permanently deleted' : 'Album deleted — files were kept', 'success');
       setDeleteTarget(null);
-      setDeleteAlbumFiles(false);
+      setDeleteAlbumFiles(true);
     } catch (error) {
       toast((error as Error).message, 'error');
     }
@@ -200,7 +200,7 @@ export function AlbumsPage() {
         open={deleteTarget !== null}
         onClose={() => {
           setDeleteTarget(null);
-          setDeleteAlbumFiles(false);
+          setDeleteAlbumFiles(true);
         }}
         onConfirm={remove}
         title="Delete album?"
