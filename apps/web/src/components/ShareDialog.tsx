@@ -47,9 +47,13 @@ export function ShareDialog({
   const [editingPwValue, setEditingPwValue] = useState('');
   const [savingPw, setSavingPw] = useState(false);
 
+  const targetKind = target?.kind ?? null;
+  const targetId = target ? (target.kind === 'file' ? target.fileId : target.albumId) : null;
+  const targetTitle = target?.title ?? '';
+
   useEffect(() => {
     if (!open) return;
-    setTitle(target?.title ?? '');
+    setTitle(targetTitle);
     setPassword('');
     setShowPassword(false);
     setExpiry('never');
@@ -59,7 +63,7 @@ export function ShareDialog({
     setCreated(null);
     setEditingPwId(null);
     setEditingPwValue('');
-  }, [open, target]);
+  }, [open, targetKind, targetId]);
 
   const sharesQuery = useQuery({
     queryKey: ['shares'],

@@ -29,13 +29,16 @@ export const FileTile = memo(function FileTile({
   onToggleSelect?: (id: string, index: number, shift: boolean) => void;
 }) {
   const media = useMedia();
+  const [thumbRetry, setThumbRetry] = useState(0);
   const [thumbFailed, setThumbFailed] = useState(false);
   useEffect(() => {
+    setThumbRetry(0);
     setThumbFailed(false);
   }, [file.id]);
   const isVisual = file.kind === 'image' || file.kind === 'video';
   const showThumb = isVisual && file.hasThumb && !thumbFailed;
   const canSelect = Boolean(onToggleSelect);
+  const thumbSrc = thumbRetry > 0 ? `${media.thumb(file.id)}?r=${thumbRetry}` : media.thumb(file.id);
 
   const activate = (shift: boolean) => {
     if (selectMode && canSelect) onToggleSelect?.(file.id, index, shift);
@@ -63,12 +66,18 @@ export const FileTile = memo(function FileTile({
     >
       {showThumb ? (
         <img
-          src={media.thumb(file.id)}
+          src={thumbSrc}
           alt={file.name}
           loading="lazy"
           decoding="async"
           draggable={false}
-          onError={() => setThumbFailed(true)}
+          onError={() => {
+            if (thumbRetry < 2) {
+              window.setTimeout(() => setThumbRetry((r) => r + 1), 1200 * (thumbRetry + 1));
+            } else {
+              setThumbFailed(true);
+            }
+          }}
           className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
         />
       ) : isVisual ? (

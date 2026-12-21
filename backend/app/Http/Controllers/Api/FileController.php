@@ -343,10 +343,16 @@ class FileController extends Controller
 
     public function thumb(Request $request, string $id)
     {
-        // No thumbnail generation yet; serve original for images, 404 otherwise.
         $file = FileItem::withTrashed()->find($id);
         if (!$file) return response()->json(['error' => 'Not found'], 404);
         if ($file->kind === 'image' && Storage::disk($file->disk)->exists($file->path)) {
+            $thumb = $file->ensureThumbnail();
+            if ($thumb) {
+                return response()->file($thumb[0], [
+                    'Content-Type' => $thumb[1],
+                    'Cache-Control' => 'private, max-age=86400',
+                ]);
+            }
             return Storage::disk($file->disk)->response($file->path, $file->name, [
                 'Content-Type' => $file->mime ?: 'image/jpeg',
                 'Cache-Control' => 'private, max-age=3600',
