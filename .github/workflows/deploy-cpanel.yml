@@ -54,8 +54,6 @@ jobs:
             **/tests/**
             **/.env
             **/.env.*
-            **/storage/**
-            **/bootstrap/cache/**
             **/database/database.sqlite
             **/.phpunit.result.cache
             **/vendor/**
@@ -77,8 +75,6 @@ jobs:
             **/tests/**
             **/.env
             **/.env.*
-            **/storage/**
-            **/bootstrap/cache/**
             **/database/database.sqlite
             **/.phpunit.result.cache
             **/vendor/**

@@ -101,8 +101,10 @@ Permission meanings:
 - Use a PHP version compatible with Laravel (8.2+).
 - Point the domain/subdomain document root to `backend/public`.
 - Set `.env` DB credentials to the cPanel MySQL database/user.
-- The CI deploy does not upload `vendor/`; run `composer install` in the `backend` directory via SSH/Terminal.
-- Run `php artisan migrate --force` and `php artisan db:seed --force` via SSH/Terminal.
+- The CI deploy does not upload `vendor/` or run migrations; after the deploy, run the following on the server (SSH/Terminal), from the `backend` directory:
+  1. `composer install --no-dev` (creates `vendor/`)
+  2. `php artisan migrate --force`
+  3. `php artisan db:seed --force`
 - Set `APP_URL` to your real HTTPS URL so generated share URLs are correct.
 - For production: `APP_ENV=production`, `APP_DEBUG=false`.
 
