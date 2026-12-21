@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+apps/server/dist/
+apps/web/dist/
+*.tsbuildinfo
+
+# local runtime data (library, database, uploads, secrets)
+data/
+.tmp-test-media/
+
+# environment
+.env
+.env.*
+!.env.example
+
+# logs / editors / OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

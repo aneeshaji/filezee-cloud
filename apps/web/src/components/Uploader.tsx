@@ -1,0 +1,291 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import { getAuthToken } from '../lib/api';
+import { formatBytes } from '../lib/format';
+import type { FileItem } from '../lib/types';
+import { useToast } from './Toast';
+
+type UploadStatus = 'queued' | 'uploading' | 'done' | 'duplicate' | 'error';
+
+export type UploadEntry = {
+  key: string;
+  name: string;
+  size: number;
+  progress: number; // 0..1
+  status: UploadStatus;
+  error?: string;
+  fileId?: string;
+};
+
+type UploadContextValue = {
+  uploads: UploadEntry[];
+  addFiles: (files: FileList | File[]) => void;
+  openPicker: () => void;
+  clearFinished: () => void;
+  isUploading: boolean;
+};
+
+const UploadContext = createContext<UploadContextValue>({
+  uploads: [],
+  addFiles: () => {},
+  openPicker: () => {},
+  clearFinished: () => {},
+  isUploading: false,
+});
+
+export const useUpload = () => useContext(UploadContext);
+
+function uploadWithProgress(
+  file: File,
+  onProgress: (fraction: number) => void,
+  registerAbort: (fn: () => void) => void,
+): Promise<{ files: FileItem[]; duplicates: number }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload');
+    xhr.withCredentials = true;
+    const token = getAuthToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.responseType = 'json';
+    registerAbort(() => xhr.abort());
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      const body = (xhr.response ?? null) as { files?: FileItem[]; duplicates?: number; error?: string; message?: string } | null;
+      if (xhr.status >= 200 && xhr.status < 300 && body?.files) {
+        resolve({ files: body.files, duplicates: body.duplicates ?? 0 });
+      } else {
+        reject(new Error(body?.error ?? body?.message ?? `Upload failed (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error during upload'));
+    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.ontimeout = () => reject(new Error('Upload timed out'));
+
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const folder = getUploadFolder();
+    if (folder) form.append('folder', folder);
+    xhr.send(form);
+  });
+}
+
+const CONCURRENCY = 2;
+const UPLOAD_FOLDER_KEY = 'filezee_upload_folder';
+
+export function getUploadFolder(): string {
+  try { return localStorage.getItem(UPLOAD_FOLDER_KEY) ?? ''; } catch { return ''; }
+}
+export function setUploadFolder(v: string) {
+  try {
+    const val = v.trim();
+    if (val) localStorage.setItem(UPLOAD_FOLDER_KEY, val);
+    else localStorage.removeItem(UPLOAD_FOLDER_KEY);
+  } catch { /* ignore */ }
+}
+
+export function UploadProvider({ children }: { children: ReactNode }) {
+  const [uploads, setUploads] = useState<UploadEntry[]>([]);
+  const queueRef = useRef<{ key: string; file: File }[]>([]);
+  const activeRef = useRef(0);
+  const keyRef = useRef(1);
+  const abortsRef = useRef(new Map<string, () => void>());
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const patch = useCallback((key: string, update: Partial<UploadEntry>) => {
+    setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...update } : u)));
+  }, []);
+
+  const refreshLists = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['files'] });
+    queryClient.invalidateQueries({ queryKey: ['stats'] });
+    queryClient.invalidateQueries({ queryKey: ['albums'] });
+    queryClient.invalidateQueries({ queryKey: ['map'] });
+  }, [queryClient]);
+
+  const pump = useCallback(() => {
+    while (activeRef.current < CONCURRENCY && queueRef.current.length) {
+      const next = queueRef.current.shift()!;
+      activeRef.current += 1;
+      patch(next.key, { status: 'uploading', progress: 0 });
+
+      uploadWithProgress(
+        next.file,
+        (fraction) => patch(next.key, { progress: Math.max(0.02, fraction) }),
+        (abort) => abortsRef.current.set(next.key, abort),
+      )
+        .then((result) => {
+          const isDuplicate = result.duplicates > 0;
+          patch(next.key, {
+            status: isDuplicate ? 'duplicate' : 'done',
+            progress: 1,
+            fileId: result.files[0]?.id,
+          });
+          if (isDuplicate) {
+            toast(`"${next.file.name}" already exists — kept the existing copy`, 'info');
+          }
+          refreshLists();
+        })
+        .catch((error: Error) => {
+          patch(next.key, { status: 'error', error: error.message });
+          if (error.message !== 'Upload cancelled') toast(error.message, 'error');
+        })
+        .finally(() => {
+          abortsRef.current.delete(next.key);
+          activeRef.current -= 1;
+          pump();
+        });
+    }
+  }, [patch, refreshLists, toast]);
+
+  const addFiles = useCallback(
+    (input: FileList | File[]) => {
+      const files = Array.from(input).filter((f) => f.size > 0);
+      if (!files.length) return;
+      const entries: UploadEntry[] = files.map((file) => {
+        const key = `up-${keyRef.current++}`;
+        queueRef.current.push({ key, file });
+        return { key, name: file.name, size: file.size, progress: 0, status: 'queued' as const };
+      });
+      setUploads((list) => [...list, ...entries]);
+      // Defer so state is committed before the first progress update.
+      window.setTimeout(pump, 0);
+    },
+    [pump],
+  );
+
+  const clearFinished = useCallback(() => {
+    setUploads((list) => list.filter((u) => u.status === 'uploading' || u.status === 'queued'));
+  }, []);
+
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const openPicker = useCallback(() => pickerRef.current?.click(), []);
+
+  const value = useMemo<UploadContextValue>(
+    () => ({
+      uploads,
+      addFiles,
+      openPicker,
+      clearFinished,
+      isUploading: uploads.some((u) => u.status === 'queued' || u.status === 'uploading'),
+    }),
+    [uploads, addFiles, openPicker, clearFinished],
+  );
+
+  const active = uploads.filter((u) => u.status === 'queued' || u.status === 'uploading').length;
+  const finished = uploads.filter((u) => u.status === 'done' || u.status === 'duplicate' || u.status === 'error');
+
+  return (
+    <UploadContext.Provider value={value}>
+      {children}
+      <input
+        ref={pickerRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) addFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {uploads.length > 0 && (
+        <div className="fixed bottom-4 right-4 z-[70] w-[min(92vw,360px)] overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/95 shadow-2xl shadow-black/60 backdrop-blur animate-scale-in">
+          <div className="flex items-center gap-2.5 border-b border-white/5 px-4 py-3">
+            {active > 0 ? (
+              <Loader2 className="size-4 shrink-0 animate-spin text-indigo-400" />
+            ) : (
+              <UploadCloud className="size-4 shrink-0 text-zinc-400" />
+            )}
+            <div className="min-w-0 flex-1 text-sm font-medium text-zinc-100">
+              {active > 0 ? `Uploading ${active} item${active === 1 ? '' : 's'}…` : `Uploads finished`}
+            </div>
+            <button
+              type="button"
+              className="btn-icon -mr-1.5 p-1.5"
+              onClick={
+                active > 0
+                  ? () => {
+                      queueRef.current.forEach((q) => {
+                        abortsRef.current.get(q.key)?.();
+                        patch(q.key, { status: 'error', error: 'Upload cancelled' });
+                      });
+                      queueRef.current = [];
+                      uploads.forEach((u) => {
+                        if (u.status === 'uploading') abortsRef.current.get(u.key)?.();
+                      });
+                    }
+                  : clearFinished
+              }
+              title={active > 0 ? 'Cancel all' : 'Dismiss'}
+              aria-label={active > 0 ? 'Cancel uploads' : 'Dismiss upload panel'}
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          <div className="max-h-64 overflow-y-auto px-4 py-2">
+            {uploads.map((u) => (
+              <div key={u.key} className="flex items-center gap-2.5 py-1.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-xs text-zinc-200">{u.name}</span>
+                    <span className="ml-auto shrink-0 text-[11px] text-zinc-500">{formatBytes(u.size)}</span>
+                  </div>
+                  {(u.status === 'uploading' || u.status === 'queued') && (
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-indigo-500 transition-[width] duration-200"
+                        style={{ width: `${Math.round(u.progress * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                  {u.status === 'error' && <div className="mt-0.5 truncate text-[11px] text-red-400">{u.error}</div>}
+                  {u.status === 'duplicate' && (
+                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-amber-400">
+                      <Copy className="size-3" /> Duplicate skipped
+                    </div>
+                  )}
+                </div>
+                {u.status === 'done' && <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />}
+                {u.status === 'error' && <AlertCircle className="size-4 shrink-0 text-red-400" />}
+                {u.status === 'duplicate' && <Copy className="size-4 shrink-0 text-amber-400" />}
+                {u.status === 'queued' && (
+                  <div className="size-4 shrink-0 rounded-full border border-zinc-600" title="Queued" />
+                )}
+                {u.status === 'uploading' && <Loader2 className="size-4 shrink-0 animate-spin text-indigo-400" />}
+              </div>
+            ))}
+          </div>
+
+          {active === 0 && finished.length > 0 && (
+            <div className="border-t border-white/5 px-4 py-2 text-right">
+              <button type="button" className="btn btn-ghost h-7 px-2 py-0 text-xs" onClick={clearFinished}>
+                Clear list
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </UploadContext.Provider>
+  );
+}

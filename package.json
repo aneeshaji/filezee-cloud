@@ -1,0 +1,21 @@
+{
+  "name": "filezee",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @filezee/web",
+    "dev:web": "npm run dev -w @filezee/web",
+    "build": "npm run build -w @filezee/web",
+    "typecheck": "npm run typecheck -w @filezee/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
