@@ -94,6 +94,10 @@ Route::get('/shares', [PublicShareController::class, 'index']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/upload', [FileController::class, 'upload']);
+    Route::post('/upload/init', [FileController::class, 'initChunkedUpload']);
+    Route::post('/upload/chunk', [FileController::class, 'uploadChunk']);
+    Route::post('/upload/complete', [FileController::class, 'completeChunkedUpload']);
+    Route::delete('/upload/{uploadId}', [FileController::class, 'abortChunkedUpload']);
     Route::patch('/files/{id}', [FileController::class, 'update']);
     Route::delete('/files/{id}', [FileController::class, 'destroy']);
     Route::post('/files/{id}/restore', [FileController::class, 'restore']);

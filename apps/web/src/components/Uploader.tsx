@@ -33,6 +33,7 @@ export type UploadEntry = {
   error?: string;
   fileId?: string;
   thumbUrl?: string;
+  albumId?: string;
 };
 
 type UploadContextValue = {
@@ -53,42 +54,170 @@ const UploadContext = createContext<UploadContextValue>({
 
 export const useUpload = () => useContext(UploadContext);
 
+const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB per chunk (safe for cPanel/Cloudflare/PHP limits)
+const CHUNK_THRESHOLD = 8 * 1024 * 1024; // Files > 8 MB use chunked upload
+
+function sendXhr(
+  method: string,
+  url: string,
+  body: FormData | string,
+  headers: Record<string, string>,
+  onProgress: ((fraction: number) => void) | null,
+  registerAbort: (fn: () => void) => void,
+): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.withCredentials = true;
+    const token = getAuthToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.responseType = 'json';
+    registerAbort(() => xhr.abort());
+
+    if (onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress(event.loaded / event.total);
+      };
+    }
+    xhr.onload = () => {
+      const resBody = xhr.response ?? null;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(resBody);
+      } else {
+        reject(new Error(resBody?.error ?? resBody?.message ?? `Upload failed (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error during upload'));
+    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.ontimeout = () => reject(new Error('Upload timed out'));
+    xhr.send(body);
+  });
+}
+
+async function uploadChunked(
+  file: File,
+  onProgress: (fraction: number) => void,
+  registerAbort: (fn: () => void) => void,
+  albumId?: string,
+): Promise<{ files: FileItem[]; duplicates: number }> {
+  let aborted = false;
+  let currentAbort: (() => void) | null = null;
+  let uploadId: string | null = null;
+
+  registerAbort(() => {
+    aborted = true;
+    currentAbort?.();
+    if (uploadId) {
+      const token = getAuthToken();
+      fetch(`/api/upload/${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }).catch(() => {});
+    }
+  });
+
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+  const folder = getUploadFolder();
+
+  const initRes = await sendXhr(
+    'POST',
+    '/api/upload/init',
+    JSON.stringify({
+      name: file.name,
+      size: file.size,
+      totalChunks,
+      album_id: albumId || undefined,
+    }),
+    { 'Content-Type': 'application/json', Accept: 'application/json' },
+    null,
+    (fn) => {
+      currentAbort = fn;
+    },
+  );
+  uploadId = initRes.uploadId as string;
+
+  for (let i = 0; i < totalChunks; i++) {
+    if (aborted) throw new Error('Upload cancelled');
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(file.size, start + CHUNK_SIZE);
+    const slice = file.slice(start, end);
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (aborted) throw new Error('Upload cancelled');
+      const form = new FormData();
+      form.append('upload_id', uploadId);
+      form.append('chunk_index', String(i));
+      form.append('chunk', slice, file.name);
+      try {
+        await sendXhr(
+          'POST',
+          '/api/upload/chunk',
+          form,
+          { Accept: 'application/json' },
+          (fraction) => onProgress((i + fraction) / totalChunks),
+          (fn) => {
+            currentAbort = fn;
+          },
+        );
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (aborted || (err instanceof Error && err.message === 'Upload cancelled')) throw err;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      }
+    }
+    if (lastErr) throw lastErr;
+  }
+
+  const completeRes = await sendXhr(
+    'POST',
+    '/api/upload/complete',
+    JSON.stringify({
+      upload_id: uploadId,
+      name: file.name,
+      mime: file.type || undefined,
+      total_chunks: totalChunks,
+      folder: folder || undefined,
+      album_id: albumId || undefined,
+    }),
+    { 'Content-Type': 'application/json', Accept: 'application/json' },
+    null,
+    (fn) => {
+      currentAbort = fn;
+    },
+  );
+  if (!completeRes?.files) throw new Error('Upload failed');
+  return { files: completeRes.files, duplicates: completeRes.duplicates ?? 0 };
+}
+
 function uploadWithProgress(
   file: File,
   onProgress: (fraction: number) => void,
   registerAbort: (fn: () => void) => void,
   albumId?: string,
 ): Promise<{ files: FileItem[]; duplicates: number }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload');
-    xhr.withCredentials = true;
-    const token = getAuthToken();
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.responseType = 'json';
-    registerAbort(() => xhr.abort());
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(event.loaded / event.total);
-    };
-    xhr.onload = () => {
-      const body = (xhr.response ?? null) as { files?: FileItem[]; duplicates?: number; error?: string; message?: string } | null;
-      if (xhr.status >= 200 && xhr.status < 300 && body?.files) {
-        resolve({ files: body.files, duplicates: body.duplicates ?? 0 });
-      } else {
-        reject(new Error(body?.error ?? body?.message ?? `Upload failed (HTTP ${xhr.status})`));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Network error during upload'));
-    xhr.onabort = () => reject(new Error('Upload cancelled'));
-    xhr.ontimeout = () => reject(new Error('Upload timed out'));
-
-    const form = new FormData();
-    form.append('file', file, file.name);
-    const folder = getUploadFolder();
-    if (folder) form.append('folder', folder);
-    if (albumId) form.append('album_id', albumId);
-    xhr.send(form);
+  if (file.size > CHUNK_THRESHOLD) {
+    return uploadChunked(file, onProgress, registerAbort, albumId);
+  }
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const folder = getUploadFolder();
+  if (folder) form.append('folder', folder);
+  if (albumId) form.append('album_id', albumId);
+  return sendXhr(
+    'POST',
+    '/api/upload',
+    form,
+    { Accept: 'application/json' },
+    onProgress,
+    registerAbort,
+  ).then((body) => {
+    if (!body?.files) throw new Error(body?.error ?? body?.message ?? 'Upload failed');
+    return { files: body.files, duplicates: body.duplicates ?? 0 };
   });
 }
 
@@ -181,7 +310,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const entries: UploadEntry[] = files.map((file) => {
         const key = `up-${keyRef.current++}`;
         queueRef.current.push({ key, file, albumId: targetAlbumId });
-        return { key, name: file.name, size: file.size, progress: 0, status: 'queued' as const };
+        return { key, name: file.name, size: file.size, progress: 0, status: 'queued' as const, albumId: targetAlbumId };
       });
       setUploads((list) => [...list, ...entries]);
       // Defer so state is committed before the first progress update.
@@ -215,6 +344,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   );
 
   const active = uploads.filter((u) => u.status === 'queued' || u.status === 'uploading').length;
+  const uploadingNow = uploads.filter((u) => u.status === 'uploading').length;
   const finished = uploads.filter((u) => u.status === 'done' || u.status === 'duplicate' || u.status === 'error');
 
   return (
@@ -242,7 +372,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               <UploadCloud className="size-4 shrink-0 text-zinc-400" />
             )}
             <div className="min-w-0 flex-1 text-sm font-medium text-zinc-100">
-              {active > 0 ? `Uploading ${active} item${active === 1 ? '' : 's'}…` : `Uploads finished`}
+              {active > 0
+                ? active > uploadingNow
+                  ? `Uploading ${uploadingNow} (${active} remaining)…`
+                  : `Uploading ${active} item${active === 1 ? '' : 's'}…`
+                : `Uploads finished`}
             </div>
             <button
               type="button"
@@ -271,7 +405,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           <div className="max-h-64 overflow-y-auto px-4 py-2">
             {uploads.map((u) => (
               <div key={u.key} className="flex items-center gap-2.5 py-1.5">
-                {u.status === 'done' && u.thumbUrl && (
+                {(u.status === 'done' || u.status === 'duplicate') && u.thumbUrl && (
                   <img
                     src={u.thumbUrl}
                     alt={u.name}
@@ -294,7 +428,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                   {u.status === 'error' && <div className="mt-0.5 truncate text-[11px] text-red-400">{u.error}</div>}
                   {u.status === 'duplicate' && (
                     <div className="mt-0.5 flex items-center gap-1 text-[11px] text-amber-400">
-                      <Copy className="size-3" /> Duplicate skipped
+                      <Copy className="size-3" /> {u.albumId ? 'Added to album (existing copy)' : 'Duplicate skipped'}
                     </div>
                   )}
                 </div>

@@ -97,58 +97,21 @@ class FileController extends Controller
             if (($file->getSize() ?: 0) > $maxBytes) {
                 return response()->json(['message' => 'File too large. Max 500 MB per file.'], 422);
             }
-            $hash = hash_file('sha256', $file->getRealPath());
-            $existing = FileItem::where('owner_id', $user->id)->where('hash', $hash)->first();
-            if ($existing) {
-                if ($existing->trashed()) $existing->restore();
-                if ($album) $this->attachToAlbum($album, $existing->id);
-                $uploaded[] = $this->dto($existing);
-                $duplicates++;
-                continue;
-            }
             $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
             $mime = $file->getMimeType() ?: 'application/octet-stream';
-            $kind = $this->kindFor($mime);
-            $id = (string) Str::ulid();
-            $disk = $this->storageDisk();
-            $date = now();
             $folder = trim((string) $request->input('folder', ''), "/\\ ");
-            $baseName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-            $slug = Str::slug($baseName);
-            if ($slug === '') $slug = 'file';
-            $slug = substr($slug, 0, 80);
-            $suffix = strtolower(Str::random(6));
-            $filename = $slug . '-' . $suffix . ($ext ? '.' . $ext : '');
-
-            // Organize by date (and optional user-selected folder/event/person name)
-            $parts = ['uploads', $date->format('Y'), $date->format('m'), $date->format('d')];
-            if ($folder !== '') {
-                $safeFolder = collect(preg_split('/[\/\\\\]+/', $folder))
-                    ->map(fn ($p) => Str::slug((string) $p))
-                    ->filter()
-                    ->take(4)
-                    ->implode('/');
-                if ($safeFolder !== '') $parts = ['uploads', $safeFolder, $date->format('Y'), $date->format('m')];
-            }
-            $dir = implode('/', $parts);
-            $stored = $file->storeAs($dir, $filename, $disk);
-
-            $record = FileItem::create([
-                'id' => $id,
-                'owner_id' => $user->id,
-                'name' => $file->getClientOriginalName(),
-                'original_name' => $file->getClientOriginalName(),
-                'ext' => $ext,
-                'mime' => $mime,
-                'size' => $file->getSize() ?: 0,
-                'kind' => $kind,
-                'disk' => $disk,
-                'path' => $stored,
-                'hash' => $hash,
-                'status' => 'ready',
-            ]);
-            if ($album) $this->attachToAlbum($album, $record->id);
-            $uploaded[] = $this->dto($record);
+            $result = $this->persistUploadedFile(
+                $user,
+                $file->getRealPath(),
+                $file->getClientOriginalName(),
+                $ext,
+                $mime,
+                (int) ($file->getSize() ?: 0),
+                $folder,
+                $album,
+            );
+            $uploaded[] = $result['dto'];
+            if ($result['duplicate']) $duplicates++;
         }
 
         if ($album && !empty($uploaded)) {
@@ -156,6 +119,202 @@ class FileController extends Controller
         }
 
         return response()->json(['files' => $uploaded, 'duplicates' => $duplicates], 201);
+    }
+
+    public function initChunkedUpload(Request $request)
+    {
+        $user = $this->user($request);
+        if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'size' => ['required', 'integer', 'min:1', 'max:' . (4 * 1024 * 1024 * 1024)],
+            'totalChunks' => ['required', 'integer', 'min:1', 'max:2000'],
+            'album_id' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        if (!empty($data['album_id'])) {
+            $album = Album::where('owner_id', $user->id)->find($data['album_id']);
+            if (!$album) return response()->json(['error' => 'Album not found'], 404);
+        }
+
+        $uploadId = (string) Str::ulid();
+        $dir = $this->chunkDir($user->id, $uploadId);
+        if (!is_dir($dir)) mkdir($dir, 0775, true);
+
+        return response()->json(['uploadId' => $uploadId], 201);
+    }
+
+    public function uploadChunk(Request $request)
+    {
+        $user = $this->user($request);
+        if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
+
+        $data = $request->validate([
+            'upload_id' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{10,40}$/'],
+            'chunk_index' => ['required', 'integer', 'min:0', 'max:2000'],
+            'chunk' => ['required', 'file'],
+        ]);
+
+        $dir = $this->chunkDir($user->id, $data['upload_id']);
+        if (!is_dir($dir)) return response()->json(['error' => 'Upload session not found'], 404);
+
+        $chunkFile = $request->file('chunk');
+        if (!$chunkFile || !$chunkFile->isValid()) {
+            return response()->json(['error' => 'Invalid chunk'], 422);
+        }
+
+        $chunkFile->move($dir, 'part_' . $data['chunk_index']);
+        return response()->json(['ok' => true]);
+    }
+
+    public function completeChunkedUpload(Request $request)
+    {
+        $user = $this->user($request);
+        if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
+
+        $data = $request->validate([
+            'upload_id' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{10,40}$/'],
+            'name' => ['required', 'string', 'max:255'],
+            'mime' => ['nullable', 'string', 'max:255'],
+            'total_chunks' => ['required', 'integer', 'min:1', 'max:2000'],
+            'folder' => ['nullable', 'string', 'max:120'],
+            'album_id' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $album = null;
+        if (!empty($data['album_id'])) {
+            $album = Album::where('owner_id', $user->id)->find($data['album_id']);
+            if (!$album) return response()->json(['error' => 'Album not found'], 404);
+        }
+
+        $dir = $this->chunkDir($user->id, $data['upload_id']);
+        if (!is_dir($dir)) return response()->json(['error' => 'Upload session not found'], 404);
+
+        $assembledPath = $dir . DIRECTORY_SEPARATOR . 'assembled';
+        $out = fopen($assembledPath, 'wb');
+        if ($out === false) {
+            return response()->json(['error' => 'Failed to assemble file'], 500);
+        }
+
+        $totalChunks = (int) $data['total_chunks'];
+        for ($i = 0; $i < $totalChunks; $i++) {
+            $partPath = $dir . DIRECTORY_SEPARATOR . 'part_' . $i;
+            if (!is_file($partPath)) {
+                fclose($out);
+                $this->cleanupDir($dir);
+                return response()->json(['error' => "Missing chunk {$i}"], 422);
+            }
+            $in = fopen($partPath, 'rb');
+            if ($in !== false) {
+                stream_copy_to_stream($in, $out);
+                fclose($in);
+            }
+        }
+        fclose($out);
+
+        try {
+            $size = filesize($assembledPath) ?: 0;
+            $ext = strtolower(pathinfo($data['name'], PATHINFO_EXTENSION));
+            $mime = !empty($data['mime']) ? $data['mime'] : (mime_content_type($assembledPath) ?: 'application/octet-stream');
+            $folder = trim((string) ($data['folder'] ?? ''), "/\\ ");
+
+            $result = $this->persistUploadedFile(
+                $user,
+                $assembledPath,
+                $data['name'],
+                $ext,
+                $mime,
+                $size,
+                $folder,
+                $album,
+            );
+
+            if ($album) $album->touch();
+
+            return response()->json([
+                'files' => [$result['dto']],
+                'duplicates' => $result['duplicate'] ? 1 : 0,
+            ], 201);
+        } finally {
+            $this->cleanupDir($dir);
+        }
+    }
+
+    public function abortChunkedUpload(Request $request, string $uploadId)
+    {
+        $user = $this->user($request);
+        if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
+        if (!preg_match('/^[A-Za-z0-9_-]{10,40}$/', $uploadId)) {
+            return response()->json(['error' => 'Invalid upload id'], 422);
+        }
+        $this->cleanupDir($this->chunkDir($user->id, $uploadId));
+        return response()->json(['ok' => true]);
+    }
+
+    private function persistUploadedFile($user, string $sourcePath, string $originalName, string $ext, string $mime, int $size, string $folder, ?Album $album): array
+    {
+        $hash = hash_file('sha256', $sourcePath);
+        $existing = FileItem::where('owner_id', $user->id)->where('hash', $hash)->first();
+        if ($existing) {
+            if ($existing->trashed()) $existing->restore();
+            if ($album) $this->attachToAlbum($album, $existing->id);
+            return ['dto' => $this->dto($existing), 'duplicate' => true];
+        }
+
+        $kind = $this->kindFor($mime);
+        $id = (string) Str::ulid();
+        $disk = $this->storageDisk();
+        $date = now();
+        $baseName = pathinfo($originalName, PATHINFO_FILENAME);
+        $slug = Str::slug($baseName) ?: 'file';
+        $slug = substr($slug, 0, 80);
+        $filename = $slug . '-' . strtolower(Str::random(6)) . ($ext ? '.' . $ext : '');
+
+        $parts = ['uploads', $date->format('Y'), $date->format('m'), $date->format('d')];
+        if ($folder !== '') {
+            $safeFolder = collect(preg_split('/[\/\\\\]+/', $folder))
+                ->map(fn ($p) => Str::slug((string) $p))
+                ->filter()
+                ->take(4)
+                ->implode('/');
+            if ($safeFolder !== '') $parts = ['uploads', $safeFolder, $date->format('Y'), $date->format('m')];
+        }
+        $dir = implode('/', $parts);
+        $stored = Storage::disk($disk)->putFileAs($dir, new \Illuminate\Http\File($sourcePath), $filename);
+
+        $record = FileItem::create([
+            'id' => $id,
+            'owner_id' => $user->id,
+            'name' => $originalName,
+            'original_name' => $originalName,
+            'ext' => $ext,
+            'mime' => $mime,
+            'size' => $size,
+            'kind' => $kind,
+            'disk' => $disk,
+            'path' => $stored,
+            'hash' => $hash,
+            'status' => 'ready',
+        ]);
+        if ($album) $this->attachToAlbum($album, $record->id);
+        return ['dto' => $this->dto($record), 'duplicate' => false];
+    }
+
+    private function chunkDir($userId, string $uploadId): string
+    {
+        return storage_path('app/chunks/' . $userId . '/' . $uploadId);
+    }
+
+    private function cleanupDir(string $dir): void
+    {
+        if (!is_dir($dir)) return;
+        foreach (scandir($dir) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') continue;
+            $path = $dir . DIRECTORY_SEPARATOR . $entry;
+            if (is_file($path)) @unlink($path);
+        }
+        @rmdir($dir);
     }
 
     public function content(Request $request, string $id)
