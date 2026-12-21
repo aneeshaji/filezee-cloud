@@ -31,6 +31,7 @@ export type UploadEntry = {
   status: UploadStatus;
   error?: string;
   fileId?: string;
+  thumbUrl?: string;
 };
 
 type UploadContextValue = {
@@ -135,10 +136,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       )
         .then((result) => {
           const isDuplicate = result.duplicates > 0;
+          const first = result.files[0];
           patch(next.key, {
             status: isDuplicate ? 'duplicate' : 'done',
             progress: 1,
-            fileId: result.files[0]?.id,
+            fileId: first?.id,
+            thumbUrl: first && first.kind === 'image' ? `/api/files/${first.id}/thumb` : undefined,
           });
           if (isDuplicate) {
             toast(`"${next.file.name}" already exists — kept the existing copy`, 'info');
@@ -246,6 +249,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           <div className="max-h-64 overflow-y-auto px-4 py-2">
             {uploads.map((u) => (
               <div key={u.key} className="flex items-center gap-2.5 py-1.5">
+                {u.status === 'done' && u.thumbUrl && (
+                  <img
+                    src={u.thumbUrl}
+                    alt={u.name}
+                    className="h-8 w-8 shrink-0 rounded object-cover"
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-xs text-zinc-200">{u.name}</span>
