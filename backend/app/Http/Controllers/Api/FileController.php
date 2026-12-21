@@ -129,7 +129,7 @@ class FileController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'size' => ['required', 'integer', 'min:1', 'max:' . (4 * 1024 * 1024 * 1024)],
-            'totalChunks' => ['required', 'integer', 'min:1', 'max:2000'],
+            'totalChunks' => ['required', 'integer', 'min:1', 'max:10000'],
             'album_id' => ['nullable', 'string', 'max:32'],
         ]);
 
@@ -152,19 +152,31 @@ class FileController extends Controller
 
         $data = $request->validate([
             'upload_id' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{10,40}$/'],
-            'chunk_index' => ['required', 'integer', 'min:0', 'max:2000'],
-            'chunk' => ['required', 'file'],
+            'chunk_index' => ['required', 'integer', 'min:0', 'max:10000'],
+            'chunk' => ['sometimes', 'file'],
         ]);
 
         $dir = $this->chunkDir($user->id, $data['upload_id']);
         if (!is_dir($dir)) return response()->json(['error' => 'Upload session not found'], 404);
 
-        $chunkFile = $request->file('chunk');
-        if (!$chunkFile || !$chunkFile->isValid()) {
-            return response()->json(['error' => 'Invalid chunk'], 422);
+        $dest = $dir . DIRECTORY_SEPARATOR . 'part_' . $data['chunk_index'];
+
+        if ($request->hasFile('chunk')) {
+            $chunkFile = $request->file('chunk');
+            if (!$chunkFile || !$chunkFile->isValid()) {
+                return response()->json(['error' => 'Invalid chunk'], 422);
+            }
+            $chunkFile->move($dir, 'part_' . $data['chunk_index']);
+            return response()->json(['ok' => true]);
         }
 
-        $chunkFile->move($dir, 'part_' . $data['chunk_index']);
+        $raw = $request->getContent();
+        if ($raw === '' || $raw === false) {
+            return response()->json(['error' => 'Empty chunk'], 422);
+        }
+        if (file_put_contents($dest, $raw) === false) {
+            return response()->json(['error' => 'Failed to write chunk'], 500);
+        }
         return response()->json(['ok' => true]);
     }
 
@@ -177,7 +189,7 @@ class FileController extends Controller
             'upload_id' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{10,40}$/'],
             'name' => ['required', 'string', 'max:255'],
             'mime' => ['nullable', 'string', 'max:255'],
-            'total_chunks' => ['required', 'integer', 'min:1', 'max:2000'],
+            'total_chunks' => ['required', 'integer', 'min:1', 'max:10000'],
             'folder' => ['nullable', 'string', 'max:120'],
             'album_id' => ['nullable', 'string', 'max:32'],
         ]);

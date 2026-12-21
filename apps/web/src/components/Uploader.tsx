@@ -54,13 +54,13 @@ const UploadContext = createContext<UploadContextValue>({
 
 export const useUpload = () => useContext(UploadContext);
 
-const CHUNK_SIZE = 1024 * 1024; // 1 MB per chunk (safe for cPanel/ModSecurity/PHP 2M limits)
-const CHUNK_THRESHOLD = 1024 * 1024; // Files > 1 MB use chunked upload
+const CHUNK_SIZE = 512 * 1024; // 512 KB raw binary per chunk (avoids WAF/multipart/size limits)
+const CHUNK_THRESHOLD = 512 * 1024; // Files > 512 KB use chunked upload
 
 function sendXhr(
   method: string,
   url: string,
-  body: FormData | string,
+  body: FormData | Blob | string,
   headers: Record<string, string>,
   onProgress: ((fraction: number) => void) | null,
   registerAbort: (fn: () => void) => void,
@@ -100,7 +100,7 @@ async function withRetry<T>(
   stepLabel: string,
   isAborted: () => boolean,
   fn: () => Promise<T>,
-  attempts = 4,
+  attempts = 5,
 ): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -111,7 +111,8 @@ async function withRetry<T>(
       lastErr = err;
       if (isAborted() || (err instanceof Error && err.message === 'Upload cancelled')) throw err;
       if (attempt < attempts - 1) {
-        await new Promise((r) => setTimeout(r, 800 * Math.pow(2, attempt)));
+        const delay = Math.min(12_000, 1000 * Math.pow(2, attempt));
+        await new Promise((r) => setTimeout(r, delay));
       }
     }
   }
@@ -168,27 +169,24 @@ async function uploadChunked(
     if (aborted) throw new Error('Upload cancelled');
     const start = i * CHUNK_SIZE;
     const end = Math.min(file.size, start + CHUNK_SIZE);
-    const slice = new Blob([file.slice(start, end)], { type: 'application/octet-stream' });
+    const slice = file.slice(start, end, 'application/octet-stream');
+    const chunkUrl = `/api/upload/chunk?upload_id=${encodeURIComponent(uploadId)}&chunk_index=${i}`;
 
-    await withRetry(`chunk ${i + 1}/${totalChunks}`, () => aborted, () => {
-      const form = new FormData();
-      form.append('upload_id', uploadId!);
-      form.append('chunk_index', String(i));
-      form.append('chunk', slice, 'chunk.bin');
-      return sendXhr(
+    await withRetry(`chunk ${i + 1}/${totalChunks}`, () => aborted, () =>
+      sendXhr(
         'POST',
-        '/api/upload/chunk',
-        form,
-        { Accept: 'application/json' },
+        chunkUrl,
+        slice,
+        { 'Content-Type': 'application/octet-stream', Accept: 'application/json' },
         (fraction) => onProgress((i + fraction) / totalChunks),
         (fn) => {
           currentAbort = fn;
         },
-      );
-    });
+      ),
+    );
 
     if (i < totalChunks - 1) {
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 120));
     }
   }
 
@@ -278,6 +276,7 @@ export function setUploadFolder(v: string) {
 export function UploadProvider({ children }: { children: ReactNode }) {
   const [uploads, setUploads] = useState<UploadEntry[]>([]);
   const queueRef = useRef<{ key: string; file: File; albumId?: string }[]>([]);
+  const fileMapRef = useRef(new Map<string, { file: File; albumId?: string }>());
   const activeRef = useRef(0);
   const keyRef = useRef(1);
   const abortsRef = useRef(new Map<string, () => void>());
@@ -373,6 +372,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const targetAlbumId = typeof albumId === 'string' ? albumId : currentAlbumId;
       const entries: UploadEntry[] = files.map((file) => {
         const key = `up-${keyRef.current++}`;
+        fileMapRef.current.set(key, { file, albumId: targetAlbumId });
         queueRef.current.push({ key, file, albumId: targetAlbumId });
         return { key, name: file.name, size: file.size, progress: 0, status: 'queued' as const, albumId: targetAlbumId };
       });
@@ -384,8 +384,31 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   );
 
   const clearFinished = useCallback(() => {
-    setUploads((list) => list.filter((u) => u.status === 'uploading' || u.status === 'queued'));
+    setUploads((list) => {
+      for (const u of list) {
+        if (u.status !== 'uploading' && u.status !== 'queued') fileMapRef.current.delete(u.key);
+      }
+      return list.filter((u) => u.status === 'uploading' || u.status === 'queued');
+    });
   }, []);
+
+  const retryFailed = useCallback(() => {
+    const toRetry: string[] = [];
+    setUploads((list) =>
+      list.map((u) => {
+        if (u.status === 'error' && fileMapRef.current.has(u.key)) {
+          toRetry.push(u.key);
+          return { ...u, status: 'queued', progress: 0, error: undefined };
+        }
+        return u;
+      }),
+    );
+    for (const key of toRetry) {
+      const item = fileMapRef.current.get(key);
+      if (item) queueRef.current.push({ key, file: item.file, albumId: item.albumId });
+    }
+    if (toRetry.length) window.setTimeout(pump, 0);
+  }, [pump]);
 
   const pickerRef = useRef<HTMLInputElement>(null);
   const openPicker = useCallback(
@@ -409,6 +432,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
   const active = uploads.filter((u) => u.status === 'queued' || u.status === 'uploading').length;
   const uploadingNow = uploads.filter((u) => u.status === 'uploading').length;
+  const failedCount = uploads.filter((u) => u.status === 'error').length;
   const finished = uploads.filter((u) => u.status === 'done' || u.status === 'duplicate' || u.status === 'error');
 
   return (
@@ -511,7 +535,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           </div>
 
           {active === 0 && finished.length > 0 && (
-            <div className="border-t border-white/5 px-4 py-2 text-right">
+            <div className="flex items-center justify-end gap-2 border-t border-white/5 px-4 py-2">
+              {failedCount > 0 && (
+                <button type="button" className="btn btn-secondary h-7 px-2.5 py-0 text-xs" onClick={retryFailed}>
+                  Retry failed ({failedCount})
+                </button>
+              )}
               <button type="button" className="btn btn-ghost h-7 px-2 py-0 text-xs" onClick={clearFinished}>
                 Clear list
               </button>
