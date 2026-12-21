@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useMatch } from 'react-router-dom';
 import {
   AlertCircle,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { getAuthToken } from '../lib/api';
 import { formatBytes } from '../lib/format';
-import type { FileItem } from '../lib/types';
+import type { FileItem, FileListResponse } from '../lib/types';
 import { useToast } from './Toast';
 
 type UploadStatus = 'queued' | 'uploading' | 'done' | 'duplicate' | 'error';
@@ -317,13 +317,47 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const refreshLists = useCallback(
-    (albumId?: string, batchDone = false) => {
+    (uploaded: FileItem[], albumId?: string, isDuplicate = false, batchDone = false) => {
       if (albumId) pendingAlbumsRef.current.add(albumId);
+      // Optimistically insert into library/album grid immediately when not a duplicate
+      // (or when attached to an album, only into that album or via batchDone).
+      if (uploaded.length && (!isDuplicate || albumId)) {
+        const entries = queryClient.getQueriesData<InfiniteData<FileListResponse>>({ queryKey: ['files'] });
+        for (const [key, data] of entries) {
+          if (!data || !data.pages.length) continue;
+          const filters = (key[1] ?? null) as Record<string, unknown> | string | null;
+          if (filters === 'trash') continue;
+          if (filters && typeof filters === 'object') {
+            if (filters.albumId && filters.albumId !== albumId) continue;
+            if (filters.favorite || filters.tag || filters.person || filters.q) continue;
+            if (filters.kind && !uploaded.some((f) => f.kind === filters.kind)) continue;
+          }
+          const existingIds = new Set(data.pages.flatMap((p) => p.items.map((i) => i.id)));
+          const fresh = uploaded.filter((f) => {
+            if (existingIds.has(f.id)) return false;
+            if (filters && typeof filters === 'object' && filters.kind && f.kind !== filters.kind) return false;
+            return true;
+          });
+          if (!fresh.length) continue;
+          const firstPage = data.pages[0];
+          queryClient.setQueryData<InfiniteData<FileListResponse>>(key, {
+            ...data,
+            pages: [
+              {
+                ...firstPage,
+                items: [...fresh, ...firstPage.items],
+                total: firstPage.total + fresh.length,
+              },
+              ...data.pages.slice(1),
+            ],
+          });
+        }
+      }
       if (batchDone) {
         flushRefresh();
       }
     },
-    [flushRefresh],
+    [flushRefresh, queryClient],
   );
 
   const pump = useCallback(() => {
@@ -355,7 +389,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               'info',
             );
           }
-          refreshLists(next.albumId, queueRef.current.length === 0 && activeRef.current <= 1);
+          refreshLists(result.files, next.albumId, isDuplicate, queueRef.current.length === 0 && activeRef.current <= 1);
         })
         .catch((error: Error) => {
           patch(next.key, { status: 'error', error: error.message });
@@ -461,16 +495,14 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // Cap rendered DOM rows to keep 300+ file batches completely smooth.
+    // Cap rendered DOM rows to keep 300+ file batches completely smooth,
+    // while always showing active uploads, errors, and the latest completed previews.
     const maxVisible = 30;
-    const shown: UploadEntry[] = [...priority];
+    const latestDone = recentDone.slice(-4);
+    const shown: UploadEntry[] = [...priority, ...latestDone];
     for (const q of queued) {
       if (shown.length >= maxVisible) break;
       shown.push(q);
-    }
-    if (shown.length < maxVisible) {
-      const remainingSlots = maxVisible - shown.length;
-      shown.push(...recentDone.slice(-remainingSlots));
     }
 
     return {
