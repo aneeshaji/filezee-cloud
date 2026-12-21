@@ -106,6 +106,90 @@ class PublicShareController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function previewMeta(Request $request, string $token)
+    {
+        $index = public_path('index.html');
+        if (!file_exists($index)) {
+            return view('welcome');
+        }
+
+        $html = file_get_contents($index) ?: '';
+        $share = Share::where('token', $token)->first();
+
+        $title = 'Shared link · Filezee';
+        $description = 'Private file sharing via Filezee.';
+
+        if (!$share) {
+            $title = 'Link not found · Filezee';
+            $description = 'This share link could not be found.';
+        } elseif ($share->revoked_at) {
+            $title = 'Link revoked · Filezee';
+            $description = 'This share link was revoked by its owner.';
+        } elseif ($share->expires_at && $share->expires_at->isPast()) {
+            $title = 'Link expired · Filezee';
+            $description = 'This share link has expired.';
+        } elseif ($share->max_views && $share->view_count >= $share->max_views) {
+            $title = 'View limit reached · Filezee';
+            $description = 'This share link has reached its maximum view limit.';
+        } elseif (!empty($share->password_hash)) {
+            $kindLabel = $share->kind === 'album' ? 'Protected album' : 'Protected file';
+            $shareTitle = $share->title ?: $kindLabel;
+            $title = $shareTitle . ' · Filezee';
+            $ownerName = optional($share->owner)->name;
+            $description = ($ownerName ? "{$ownerName} shared a password-protected " : 'Password-protected ')
+                . ($share->kind === 'album' ? 'album' : 'file')
+                . '. Enter the password to view.';
+        } else {
+            $file = $share->kind === 'file' ? FileItem::find($share->file_id) : null;
+            $album = $share->kind === 'album' ? Album::find($share->album_id) : null;
+            $name = $share->title ?: ($file?->name ?? $album?->name ?? 'Shared item');
+            $title = $name . ' · Filezee';
+            $ownerName = optional($share->owner)->name;
+            if ($share->kind === 'album') {
+                $count = $album ? $album->files()->count() : 0;
+                $itemLabel = $count === 1 ? '1 item' : "{$count} items";
+                $parts = ["Shared album ({$itemLabel})"];
+                if ($ownerName) $parts[] = "by {$ownerName}";
+                if ($album && $album->description) $parts[] = $album->description;
+                $description = implode(' · ', $parts);
+            } else {
+                $description = $ownerName ? "Shared file by {$ownerName} · Original quality" : 'Shared file · Original quality';
+            }
+        }
+
+        $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $ogUrl = $e($request->fullUrl());
+        $ogImage = $e(url('/icons/icon-512.png'));
+
+        $meta = implode("\n    ", [
+            '<meta name="robots" content="noindex, nofollow, noarchive" />',
+            '<meta name="referrer" content="no-referrer" />',
+            '<meta property="og:site_name" content="Filezee" />',
+            '<meta property="og:type" content="website" />',
+            '<meta property="og:url" content="' . $ogUrl . '" />',
+            '<meta property="og:title" content="' . $e($title) . '" />',
+            '<meta property="og:description" content="' . $e($description) . '" />',
+            '<meta property="og:image" content="' . $ogImage . '" />',
+            '<meta name="twitter:card" content="summary" />',
+            '<meta name="twitter:title" content="' . $e($title) . '" />',
+            '<meta name="twitter:description" content="' . $e($description) . '" />',
+            '<meta name="twitter:image" content="' . $ogImage . '" />',
+        ]);
+
+        $html = preg_replace('/<title>.*?<\/title>/is', '<title>' . $e($title) . '</title>', $html, 1) ?? $html;
+        $html = preg_replace(
+            '/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i',
+            '<meta name="description" content="' . $e($description) . '" />' . "\n    " . $meta,
+            $html,
+            1
+        ) ?? $html;
+
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Cache-Control' => 'private, no-store',
+        ])->withHeaders($this->securityHeaders());
+    }
+
     public function showPublic(Request $request, string $token)
     {
         $share = $this->findActive($token);
