@@ -278,7 +278,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             status: isDuplicate ? 'duplicate' : 'done',
             progress: 1,
             fileId: first?.id,
-            thumbUrl: first && first.kind === 'image' ? `/api/files/${first.id}/thumb` : undefined,
+            thumbUrl: first && first.hasThumb ? `/api/files/${first.id}/thumb` : undefined,
           });
           if (isDuplicate) {
             toast(
@@ -409,6 +409,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                   <img
                     src={u.thumbUrl}
                     alt={u.name}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
                     className="h-8 w-8 shrink-0 rounded object-cover"
                   />
                 )}

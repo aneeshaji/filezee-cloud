@@ -111,6 +111,9 @@ export function AlbumsPage() {
                     src={media.thumb(album.cover_id)}
                     alt=""
                     loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
                   />
                 ) : (

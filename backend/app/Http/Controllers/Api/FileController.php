@@ -282,6 +282,9 @@ class FileController extends Controller
         }
         $dir = implode('/', $parts);
         $stored = Storage::disk($disk)->putFileAs($dir, new \Illuminate\Http\File($sourcePath), $filename);
+        if (!$stored) {
+            throw new \RuntimeException('Failed to store uploaded file');
+        }
 
         $record = FileItem::create([
             'id' => $id,
@@ -459,12 +462,27 @@ class FileController extends Controller
             'focalLength' => null,
             'gps' => null,
             'place' => null,
-            'hasThumb' => $f->kind === 'image',
-            'hasPreview' => $f->kind === 'image',
+            'hasThumb' => $this->isBrowserImage($f),
+            'hasPreview' => $this->isBrowserImage($f),
             'hlsStatus' => null,
             'error' => null,
             'hash' => $detail ? $f->hash : null,
         ];
+    }
+
+    private function isBrowserImage(FileItem $f): bool
+    {
+        if ($f->kind !== 'image') return false;
+        $mime = strtolower((string) $f->mime);
+        return in_array($mime, [
+            'image/jpeg',
+            'image/jpg',
+            'image/png',
+            'image/gif',
+            'image/webp',
+            'image/avif',
+            'image/bmp',
+        ], true);
     }
 
     private function kindFor(string $mime): string

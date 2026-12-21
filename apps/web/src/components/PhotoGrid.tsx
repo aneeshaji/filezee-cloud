@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { Check, FileText, Film, Heart, Image as ImageIcon, Loader2, Music, Play } from 'lucide-react';
 import { useMedia } from '../lib/media';
@@ -28,8 +29,12 @@ export function FileTile({
   onToggleSelect?: (id: string, index: number, shift: boolean) => void;
 }) {
   const media = useMedia();
+  const [thumbFailed, setThumbFailed] = useState(false);
+  useEffect(() => {
+    setThumbFailed(false);
+  }, [file.id]);
   const isVisual = file.kind === 'image' || file.kind === 'video';
-  const showThumb = isVisual && file.hasThumb;
+  const showThumb = isVisual && file.hasThumb && !thumbFailed;
   const canSelect = Boolean(onToggleSelect);
 
   const activate = (shift: boolean) => {
@@ -62,6 +67,7 @@ export function FileTile({
           loading="lazy"
           decoding="async"
           draggable={false}
+          onError={() => setThumbFailed(true)}
           className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
         />
       ) : isVisual ? (

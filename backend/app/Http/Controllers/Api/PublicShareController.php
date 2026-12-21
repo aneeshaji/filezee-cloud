@@ -333,9 +333,23 @@ class PublicShareController extends Controller
             'takenAt'=>optional($f->taken_at)->toISOString(),'createdAt'=>optional($f->created_at)->toISOString(),
             'favorite'=>(bool)$f->favorite,'rating'=>(int)($f->rating ?? 0),'description'=>$f->description ?? '',
             'tags'=>[],'persons'=>[],'camera'=>null,'lens'=>null,'iso'=>null,'fNumber'=>null,'exposureTime'=>null,
-            'focalLength'=>null,'gps'=>null,'place'=>null,'hasThumb'=>$f->kind==='image','hasPreview'=>$f->kind==='image',
+            'focalLength'=>null,'gps'=>null,'place'=>null,'hasThumb'=>$this->isBrowserImage($f),'hasPreview'=>$this->isBrowserImage($f),
             'hlsStatus'=>null,'error'=>null,
         ];
+    }
+
+    private function isBrowserImage(FileItem $f): bool
+    {
+        if ($f->kind !== 'image') return false;
+        return in_array(strtolower((string) $f->mime), [
+            'image/jpeg',
+            'image/jpg',
+            'image/png',
+            'image/gif',
+            'image/webp',
+            'image/avif',
+            'image/bmp',
+        ], true);
     }
 
     private function user(Request $request) { $user = $request->user(); if (!$user && $request->bearerToken()) { $at = \Laravel\Sanctum\PersonalAccessToken::findToken($request->bearerToken()); $user = $at?->tokenable; } return $user; }
