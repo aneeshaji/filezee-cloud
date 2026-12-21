@@ -338,7 +338,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
             >
               <CheckSquare className="size-3.5" /> {selectMode ? 'Done' : 'Select'}
             </button>
-            <button type="button" className="btn btn-primary h-8 px-2.5 text-xs" onClick={openPicker}>
+            <button type="button" className="btn btn-primary h-8 px-2.5 text-xs" onClick={() => openPicker(albumId)}>
               <UploadCloud className="size-3.5" /> Upload
             </button>
           </div>
@@ -453,7 +453,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
               <button type="button" className="btn btn-secondary" onClick={clearFilters}>Clear filters</button>
             ) : (
               <>
-                <button type="button" className="btn btn-primary" onClick={openPicker}>
+                <button type="button" className="btn btn-primary" onClick={() => openPicker(albumId)}>
                   <UploadCloud className="size-4" /> Upload files
                 </button>
                 {albumId && (

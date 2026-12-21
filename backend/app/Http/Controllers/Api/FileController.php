@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Album;
 use App\Models\FileItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -67,7 +68,17 @@ class FileController extends Controller
 
         $request->validate([
             'folder' => ['nullable', 'string', 'max:120'],
+            'album_id' => ['nullable', 'string', 'max:32'],
         ]);
+
+        $album = null;
+        $albumId = trim((string) $request->input('album_id', ''));
+        if ($albumId !== '') {
+            $album = Album::where('owner_id', $user->id)->find($albumId);
+            if (!$album) {
+                return response()->json(['error' => 'Album not found'], 404);
+            }
+        }
 
         $uploaded = [];
         $files = $request->allFiles();
@@ -90,6 +101,7 @@ class FileController extends Controller
             $existing = FileItem::where('owner_id', $user->id)->where('hash', $hash)->first();
             if ($existing) {
                 if ($existing->trashed()) $existing->restore();
+                if ($album) $this->attachToAlbum($album, $existing->id);
                 $uploaded[] = $this->dto($existing);
                 $duplicates++;
                 continue;
@@ -135,7 +147,12 @@ class FileController extends Controller
                 'hash' => $hash,
                 'status' => 'ready',
             ]);
+            if ($album) $this->attachToAlbum($album, $record->id);
             $uploaded[] = $this->dto($record);
+        }
+
+        if ($album && !empty($uploaded)) {
+            $album->touch();
         }
 
         return response()->json(['files' => $uploaded, 'duplicates' => $duplicates], 201);
@@ -242,6 +259,14 @@ class FileController extends Controller
             };
         }
         return response()->json(['ok' => true, 'count' => $files->count()]);
+    }
+
+    private function attachToAlbum(Album $album, string $fileId): void
+    {
+        if (!$album->files()->where('files.id', $fileId)->exists()) {
+            $pos = (int) ($album->files()->max('album_file.position') ?? 0) + 1;
+            $album->files()->attach($fileId, ['position' => $pos]);
+        }
     }
 
     private function dto(FileItem $f, bool $detail = false): array

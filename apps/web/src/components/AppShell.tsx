@@ -236,7 +236,7 @@ function ShellInner() {
             <span className="text-sm font-bold tracking-tight">Filezee</span>
           </div>
           <div className="flex-1" />
-          <button type="button" className="btn btn-primary h-8 px-2.5 text-xs" onClick={openPicker}>
+          <button type="button" className="btn btn-primary h-8 px-2.5 text-xs" onClick={() => openPicker()}>
             <UploadCloud className="size-4" /> Upload
           </button>
         </header>

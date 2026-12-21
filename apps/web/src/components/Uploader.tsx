@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useMatch } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -36,8 +37,8 @@ export type UploadEntry = {
 
 type UploadContextValue = {
   uploads: UploadEntry[];
-  addFiles: (files: FileList | File[]) => void;
-  openPicker: () => void;
+  addFiles: (files: FileList | File[], albumId?: string) => void;
+  openPicker: (albumId?: string) => void;
   clearFinished: () => void;
   isUploading: boolean;
 };
@@ -56,6 +57,7 @@ function uploadWithProgress(
   file: File,
   onProgress: (fraction: number) => void,
   registerAbort: (fn: () => void) => void,
+  albumId?: string,
 ): Promise<{ files: FileItem[]; duplicates: number }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -85,6 +87,7 @@ function uploadWithProgress(
     form.append('file', file, file.name);
     const folder = getUploadFolder();
     if (folder) form.append('folder', folder);
+    if (albumId) form.append('album_id', albumId);
     xhr.send(form);
   });
 }
@@ -105,10 +108,13 @@ export function setUploadFolder(v: string) {
 
 export function UploadProvider({ children }: { children: ReactNode }) {
   const [uploads, setUploads] = useState<UploadEntry[]>([]);
-  const queueRef = useRef<{ key: string; file: File }[]>([]);
+  const queueRef = useRef<{ key: string; file: File; albumId?: string }[]>([]);
   const activeRef = useRef(0);
   const keyRef = useRef(1);
   const abortsRef = useRef(new Map<string, () => void>());
+  const pendingAlbumIdRef = useRef<string | undefined>(undefined);
+  const albumMatch = useMatch('/albums/:albumId');
+  const currentAlbumId = albumMatch?.params.albumId;
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -116,11 +122,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...update } : u)));
   }, []);
 
-  const refreshLists = useCallback(() => {
+  const refreshLists = useCallback((albumId?: string) => {
     queryClient.invalidateQueries({ queryKey: ['files'] });
     queryClient.invalidateQueries({ queryKey: ['stats'] });
     queryClient.invalidateQueries({ queryKey: ['albums'] });
     queryClient.invalidateQueries({ queryKey: ['map'] });
+    if (albumId) queryClient.invalidateQueries({ queryKey: ['album', albumId] });
   }, [queryClient]);
 
   const pump = useCallback(() => {
@@ -133,6 +140,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         next.file,
         (fraction) => patch(next.key, { progress: Math.max(0.02, fraction) }),
         (abort) => abortsRef.current.set(next.key, abort),
+        next.albumId,
       )
         .then((result) => {
           const isDuplicate = result.duplicates > 0;
@@ -144,9 +152,14 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             thumbUrl: first && first.kind === 'image' ? `/api/files/${first.id}/thumb` : undefined,
           });
           if (isDuplicate) {
-            toast(`"${next.file.name}" already exists — kept the existing copy`, 'info');
+            toast(
+              next.albumId
+                ? `"${next.file.name}" already exists — added existing copy to album`
+                : `"${next.file.name}" already exists — kept the existing copy`,
+              'info',
+            );
           }
-          refreshLists();
+          refreshLists(next.albumId);
         })
         .catch((error: Error) => {
           patch(next.key, { status: 'error', error: error.message });
@@ -161,19 +174,20 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [patch, refreshLists, toast]);
 
   const addFiles = useCallback(
-    (input: FileList | File[]) => {
+    (input: FileList | File[], albumId?: string) => {
       const files = Array.from(input).filter((f) => f.size > 0);
       if (!files.length) return;
+      const targetAlbumId = typeof albumId === 'string' ? albumId : currentAlbumId;
       const entries: UploadEntry[] = files.map((file) => {
         const key = `up-${keyRef.current++}`;
-        queueRef.current.push({ key, file });
+        queueRef.current.push({ key, file, albumId: targetAlbumId });
         return { key, name: file.name, size: file.size, progress: 0, status: 'queued' as const };
       });
       setUploads((list) => [...list, ...entries]);
       // Defer so state is committed before the first progress update.
       window.setTimeout(pump, 0);
     },
-    [pump],
+    [currentAlbumId, pump],
   );
 
   const clearFinished = useCallback(() => {
@@ -181,7 +195,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pickerRef = useRef<HTMLInputElement>(null);
-  const openPicker = useCallback(() => pickerRef.current?.click(), []);
+  const openPicker = useCallback(
+    (albumId?: string) => {
+      pendingAlbumIdRef.current = typeof albumId === 'string' ? albumId : currentAlbumId;
+      pickerRef.current?.click();
+    },
+    [currentAlbumId],
+  );
 
   const value = useMemo<UploadContextValue>(
     () => ({
@@ -206,7 +226,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         multiple
         className="hidden"
         onChange={(e) => {
-          if (e.target.files?.length) addFiles(e.target.files);
+          const targetAlbumId = pendingAlbumIdRef.current;
+          pendingAlbumIdRef.current = undefined;
+          if (e.target.files?.length) addFiles(e.target.files, targetAlbumId);
           e.target.value = '';
         }}
       />
