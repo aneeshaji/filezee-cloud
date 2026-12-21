@@ -313,6 +313,13 @@ class FileController extends Controller
             'status' => 'ready',
         ]);
         if ($album) $this->attachToAlbum($album, $record->id);
+        if ($kind === 'image') {
+            try {
+                $record->ensureThumbnail();
+            } catch (\Throwable) {
+                // Non-fatal: thumbnail can be generated lazily on demand.
+            }
+        }
         return ['dto' => $this->dto($record), 'duplicate' => false];
     }
 

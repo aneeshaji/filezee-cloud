@@ -57,7 +57,7 @@ export const FileTile = memo(function FileTile({
           activate(e.shiftKey);
         }
       }}
-      style={{ contentVisibility: 'auto', containIntrinsicSize: '200px' }}
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '200px', contain: 'layout style paint' }}
       className={clsx(
         'group relative aspect-square cursor-pointer overflow-hidden rounded-xl bg-zinc-900 outline-none transition',
         'focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950',
@@ -107,7 +107,7 @@ export const FileTile = memo(function FileTile({
       )}
 
       {file.kind === 'video' && (
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+        <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white">
           <Play className="size-2.5 fill-current" />
           {formatDuration(file.durationMs) || 'Video'}
         </span>
@@ -115,18 +115,18 @@ export const FileTile = memo(function FileTile({
 
       {file.kind === 'video' && !selectMode && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100">
-          <div className="flex size-11 items-center justify-center rounded-full bg-black/55 backdrop-blur">
+          <div className="flex size-11 items-center justify-center rounded-full bg-black/65">
             <Play className="ml-0.5 size-5 fill-white text-white" />
           </div>
         </div>
       )}
 
       {file.favorite && (
-        <Heart className="pointer-events-none absolute right-1.5 top-1.5 size-4 fill-rose-500 text-rose-500 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]" />
+        <Heart className="pointer-events-none absolute right-1.5 top-1.5 size-4 fill-rose-500 text-rose-500" />
       )}
 
       {file.rating > 0 && (
-        <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 backdrop-blur">
+        <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
           {'★'.repeat(file.rating)}
         </span>
       )}
@@ -139,7 +139,7 @@ export const FileTile = memo(function FileTile({
             e.stopPropagation();
             onToggleSelect?.(file.id, index, e.shiftKey);
           }}
-          style={{ contentVisibility: 'auto', containIntrinsicSize: '200px' }}
+          style={{ contentVisibility: 'auto', containIntrinsicSize: '200px', contain: 'layout style paint' }}
       className={clsx(
             'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-md border transition',
             selected

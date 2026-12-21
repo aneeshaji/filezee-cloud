@@ -52,7 +52,7 @@ const KIND_OPTIONS = [
   { value: 'other', label: 'Files' },
 ];
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 48;
 
 export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -160,7 +160,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
       (entries) => {
         if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) void fetchNextPage();
       },
-      { rootMargin: '900px 0px' },
+      { rootMargin: '400px 0px' },
     );
     observer.observe(el);
     return () => observer.disconnect();

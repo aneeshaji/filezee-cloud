@@ -294,17 +294,18 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     } else {
       lastProgressAtRef.current.delete(key);
     }
-    setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...update } : u)));
+    setUploads((list) => {
+      const idx = list.findIndex((u) => u.key === key);
+      if (idx === -1) return list;
+      const next = list.slice();
+      next[idx] = { ...next[idx], ...update };
+      return next;
+    });
   }, []);
 
-  const refreshTimerRef = useRef<number | null>(null);
   const pendingAlbumsRef = useRef(new Set<string>());
 
   const flushRefresh = useCallback(() => {
-    if (refreshTimerRef.current !== null) {
-      window.clearTimeout(refreshTimerRef.current);
-      refreshTimerRef.current = null;
-    }
     queryClient.invalidateQueries({ queryKey: ['files'] });
     queryClient.invalidateQueries({ queryKey: ['stats'] });
     queryClient.invalidateQueries({ queryKey: ['albums'] });
@@ -316,14 +317,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const refreshLists = useCallback(
-    (albumId?: string, immediate = false) => {
+    (albumId?: string, batchDone = false) => {
       if (albumId) pendingAlbumsRef.current.add(albumId);
-      if (immediate) {
+      if (batchDone) {
         flushRefresh();
-        return;
-      }
-      if (refreshTimerRef.current === null) {
-        refreshTimerRef.current = window.setTimeout(flushRefresh, 5000);
       }
     },
     [flushRefresh],
@@ -358,7 +355,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
               'info',
             );
           }
-          refreshLists(next.albumId, queueRef.current.length === 0);
+          refreshLists(next.albumId, queueRef.current.length === 0 && activeRef.current <= 1);
         })
         .catch((error: Error) => {
           patch(next.key, { status: 'error', error: error.message });
