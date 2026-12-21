@@ -41,7 +41,12 @@ jobs:
         working-directory: backend
         run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 
+      # The FTP session can be dropped by the cPanel server on long uploads
+      # ("Server sent FIN packet unexpectedly"), so the first attempt is allowed
+      # to fail and a second attempt resumes from the sync state.
       - name: Deploy to cPanel (FTP)
+        id: deploy-ftp
+        continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -62,3 +67,41 @@ jobs:
             **/bootstrap/cache/**
             **/database/database.sqlite
             **/.phpunit.result.cache
+            **/vendor/**/tests/**
+            **/vendor/**/Tests/**
+            **/vendor/**/test/**
+            **/vendor/**/docs/**
+            **/vendor/**/examples/**
+            **/vendor/**/*.md
+            **/vendor/**/phpunit.xml*
+            **/vendor/**/.git*
+
+      - name: Deploy to cPanel (FTP) retry
+        if: steps.deploy-ftp.outcome == 'failure'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: backend/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/tests/**
+            **/.env
+            **/.env.*
+            **/storage/**
+            **/bootstrap/cache/**
+            **/database/database.sqlite
+            **/.phpunit.result.cache
+            **/vendor/**/tests/**
+            **/vendor/**/Tests/**
+            **/vendor/**/test/**
+            **/vendor/**/docs/**
+            **/vendor/**/examples/**
+            **/vendor/**/*.md
+            **/vendor/**/phpunit.xml*
+            **/vendor/**/.git*
