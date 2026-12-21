@@ -1,5 +1,5 @@
 /* Filezee service worker: app-shell caching only. Never caches /api/ responses. */
-const VERSION = 'filezee-v2';
+const VERSION = 'filezee-v3';
 const SHELL = ['/index.html', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
