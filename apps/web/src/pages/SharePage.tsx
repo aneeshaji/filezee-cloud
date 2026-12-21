@@ -371,10 +371,22 @@ function ShareGallery({ token, meta, onLock }: { token: string; meta: PublicShar
           )}
         </main>
 
-        <footer className="relative border-t border-white/5 py-5 text-center text-[11px] text-zinc-500">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-1.5 px-4">
-            <ShieldCheck className="size-3.5 text-indigo-400" />
-            <span>Protected by Filezee · Original quality preserved · Private link</span>
+        <footer className="relative border-t border-white/10 bg-zinc-950/70 py-5 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-xs text-zinc-400 sm:flex-row sm:px-6">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="size-4 text-indigo-400" />
+              <span className="font-medium text-zinc-200">Filezee</span>
+              <span className="text-zinc-600">·</span>
+              <span className="text-zinc-500">Private Cloud Sharing</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-zinc-500">
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/5 bg-white/[0.03] px-2.5 py-1">
+                <Lock className="size-3 text-emerald-400" /> Private access
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/5 bg-white/[0.03] px-2.5 py-1">
+                <CheckCircle2 className="size-3 text-indigo-400" /> Original quality
+              </span>
+            </div>
           </div>
         </footer>
 
