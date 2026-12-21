@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
@@ -54,16 +54,19 @@ export function TrashPage() {
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [busy, setBusy] = useState(false);
   const lastIndexRef = useRef<number | null>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
-  const toggleSelect = (id: string, index: number, shift: boolean) => {
+  const toggleSelect = useCallback((id: string, index: number, shift: boolean) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (shift && lastIndexRef.current !== null) {
         const start = Math.min(lastIndexRef.current, index);
         const end = Math.max(lastIndexRef.current, index);
         const wantSelect = !prev.has(id);
+        const list = itemsRef.current;
         for (let i = start; i <= end; i++) {
-          const fid = items[i]?.id;
+          const fid = list[i]?.id;
           if (!fid) continue;
           if (wantSelect) next.add(fid);
           else next.delete(fid);
@@ -73,7 +76,9 @@ export function TrashPage() {
       return next;
     });
     lastIndexRef.current = index;
-  };
+  }, []);
+
+  const openViewer = useCallback((index: number) => setViewer(index), []);
 
   // Infinite scroll sentinel
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -243,7 +248,7 @@ export function TrashPage() {
             items={items}
             selected={selected}
             selectMode={selectMode}
-            onOpen={(index) => setViewer(index)}
+            onOpen={openViewer}
             onToggleSelect={toggleSelect}
           />
           <div ref={sentinelRef} className="flex h-12 items-center justify-center pb-10 text-xs text-zinc-600">

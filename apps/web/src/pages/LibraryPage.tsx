@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
@@ -138,8 +138,11 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [deleteAlbumOpen, setDeleteAlbumOpen] = useState(false);
+  const [deleteAlbumFiles, setDeleteAlbumFiles] = useState(false);
   const [zipping, setZipping] = useState(false);
   const lastIndexRef = useRef<number | null>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   useEffect(() => {
     setSelected(new Set());
@@ -163,15 +166,16 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length]);
 
-  const toggleSelect = (id: string, index: number, shift: boolean) => {
+  const toggleSelect = useCallback((id: string, index: number, shift: boolean) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (shift && lastIndexRef.current !== null) {
         const start = Math.min(lastIndexRef.current, index);
         const end = Math.max(lastIndexRef.current, index);
         const wantSelect = !prev.has(id);
+        const list = itemsRef.current;
         for (let i = start; i <= end; i++) {
-          const fid = items[i]?.id;
+          const fid = list[i]?.id;
           if (!fid) continue;
           if (wantSelect) next.add(fid);
           else next.delete(fid);
@@ -181,7 +185,9 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
       return next;
     });
     lastIndexRef.current = index;
-  };
+  }, []);
+
+  const openViewer = useCallback((index: number) => setViewer(index), []);
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['files'] });
@@ -270,9 +276,15 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
   const deleteAlbum = async () => {
     if (!albumId) return;
     try {
-      await api(`/api/albums/${albumId}`, { method: 'DELETE' });
+      await api(`/api/albums/${albumId}${deleteAlbumFiles ? '?deleteFiles=1' : ''}`, { method: 'DELETE' });
       queryClient.invalidateQueries({ queryKey: ['albums'] });
-      toast('Album deleted — files were kept', 'success');
+      queryClient.invalidateQueries({ queryKey: ['stats'] });
+      if (deleteAlbumFiles) {
+        queryClient.invalidateQueries({ queryKey: ['files'] });
+        queryClient.invalidateQueries({ queryKey: ['map'] });
+      }
+      toast(deleteAlbumFiles ? 'Album and its files permanently deleted' : 'Album deleted — files were kept', 'success');
+      setDeleteAlbumFiles(false);
       navigate('/albums');
     } catch (error) {
       toast((error as Error).message, 'error');
@@ -469,7 +481,7 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
             items={items}
             selected={selected}
             selectMode={selectMode}
-            onOpen={(index) => setViewer(index)}
+            onOpen={openViewer}
             onToggleSelect={toggleSelect}
           />
           <div ref={sentinelRef} className="flex h-12 items-center justify-center pb-10 text-xs text-zinc-600">
@@ -553,11 +565,32 @@ export function LibraryPage({ title, preset, albumId }: LibraryPageProps) {
 
       <ConfirmDialog
         open={deleteAlbumOpen}
-        onClose={() => setDeleteAlbumOpen(false)}
+        onClose={() => {
+          setDeleteAlbumOpen(false);
+          setDeleteAlbumFiles(false);
+        }}
         onConfirm={deleteAlbum}
         title="Delete album?"
-        message={<>The album “{album?.name}” will be removed. The photos and videos inside it stay in your library.</>}
-        confirmLabel="Delete album"
+        message={
+          <div className="space-y-3">
+            <p>
+              The album “{album?.name}” will be removed.{' '}
+              {deleteAlbumFiles
+                ? 'All files inside this album will also be permanently deleted from your library and storage.'
+                : 'The photos and videos inside it stay in your library.'}
+            </p>
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/10 bg-zinc-950/50 p-2.5 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 accent-red-500"
+                checked={deleteAlbumFiles}
+                onChange={(e) => setDeleteAlbumFiles(e.target.checked)}
+              />
+              <span>Also permanently delete all files in this album (removes from library and storage)</span>
+            </label>
+          </div>
+        }
+        confirmLabel={deleteAlbumFiles ? 'Delete album & files' : 'Delete album'}
         danger
       />
     </div>

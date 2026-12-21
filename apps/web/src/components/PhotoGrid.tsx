@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { Check, FileText, Film, Heart, Image as ImageIcon, Loader2, Music, Play } from 'lucide-react';
 import { useMedia } from '../lib/media';
@@ -13,7 +13,7 @@ type GridProps = {
   onToggleSelect?: (id: string, index: number, shift: boolean) => void;
 };
 
-export function FileTile({
+export const FileTile = memo(function FileTile({
   file,
   index,
   selected,
@@ -54,6 +54,7 @@ export function FileTile({
           activate(e.shiftKey);
         }
       }}
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '200px' }}
       className={clsx(
         'group relative aspect-square cursor-pointer overflow-hidden rounded-xl bg-zinc-900 outline-none transition',
         'focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950',
@@ -129,7 +130,8 @@ export function FileTile({
             e.stopPropagation();
             onToggleSelect?.(file.id, index, e.shiftKey);
           }}
-          className={clsx(
+          style={{ contentVisibility: 'auto', containIntrinsicSize: '200px' }}
+      className={clsx(
             'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-md border transition',
             selected
               ? 'border-indigo-400 bg-indigo-500 text-white'
@@ -142,7 +144,7 @@ export function FileTile({
       )}
     </div>
   );
-}
+});
 
 export function PhotoGrid({ items, selected, selectMode = false, onOpen, onToggleSelect }: GridProps) {
   return (

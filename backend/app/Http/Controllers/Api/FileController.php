@@ -5,8 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Album;
 use App\Models\FileItem;
-use App\Models\Person;
-use App\Models\Share;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -387,7 +385,7 @@ class FileController extends Controller
         if (!$file) return response()->json(['error' => 'Not found'], 404);
         $permanent = $request->boolean('permanent') || $request->query('permanent') == '1';
         if ($permanent || $file->trashed()) {
-            $this->permanentlyDeleteFile($file);
+            $file->purge();
             return response()->json(['ok' => true]);
         }
         $file->delete();
@@ -417,25 +415,11 @@ class FileController extends Controller
                 'restore' => $file->trashed() ? $file->restore() : null,
                 'favorite' => $file->update(['favorite' => true]),
                 'unfavorite' => $file->update(['favorite' => false]),
-                'delete' => $this->permanentlyDeleteFile($file),
+                'delete' => $file->purge(),
                 default => null,
             };
         }
         return response()->json(['ok' => true, 'count' => $files->count(), 'affected' => $files->count()]);
-    }
-
-    private function permanentlyDeleteFile(FileItem $file): void
-    {
-        if ($file->path && Storage::disk($file->disk)->exists($file->path)) {
-            Storage::disk($file->disk)->delete($file->path);
-        }
-        $file->albums()->detach();
-        $file->tags()->detach();
-        $file->persons()->detach();
-        Share::where('kind', 'file')->where('file_id', $file->id)->delete();
-        Album::where('cover_file_id', $file->id)->update(['cover_file_id' => null]);
-        Person::where('cover_file_id', $file->id)->update(['cover_file_id' => null]);
-        $file->forceDelete();
     }
 
     private function attachToAlbum(Album $album, string $fileId): void

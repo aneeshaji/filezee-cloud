@@ -26,6 +26,7 @@ export function AlbumsPage() {
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Album | null>(null);
+  const [deleteAlbumFiles, setDeleteAlbumFiles] = useState(false);
   const [shareTarget, setShareTarget] = useState<Album | null>(null);
 
   const create = async () => {
@@ -53,11 +54,16 @@ export function AlbumsPage() {
   const remove = async () => {
     if (!deleteTarget) return;
     try {
-      await api(`/api/albums/${deleteTarget.id}`, { method: 'DELETE' });
+      await api(`/api/albums/${deleteTarget.id}${deleteAlbumFiles ? '?deleteFiles=1' : ''}`, { method: 'DELETE' });
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
-      toast('Album deleted — files were kept', 'success');
+      if (deleteAlbumFiles) {
+        queryClient.invalidateQueries({ queryKey: ['files'] });
+        queryClient.invalidateQueries({ queryKey: ['map'] });
+      }
+      toast(deleteAlbumFiles ? 'Album and its files permanently deleted' : 'Album deleted — files were kept', 'success');
       setDeleteTarget(null);
+      setDeleteAlbumFiles(false);
     } catch (error) {
       toast((error as Error).message, 'error');
     }
@@ -192,11 +198,32 @@ export function AlbumsPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteAlbumFiles(false);
+        }}
         onConfirm={remove}
         title="Delete album?"
-        message={<>The album “{deleteTarget?.name}” will be removed. The files inside it stay in your library.</>}
-        confirmLabel="Delete album"
+        message={
+          <div className="space-y-3">
+            <p>
+              The album “{deleteTarget?.name}” will be removed.{' '}
+              {deleteAlbumFiles
+                ? 'All files inside this album will also be permanently deleted from your library and storage.'
+                : 'The files inside it stay in your library.'}
+            </p>
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/10 bg-zinc-950/50 p-2.5 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 accent-red-500"
+                checked={deleteAlbumFiles}
+                onChange={(e) => setDeleteAlbumFiles(e.target.checked)}
+              />
+              <span>Also permanently delete all files in this album (removes from library and storage)</span>
+            </label>
+          </div>
+        }
+        confirmLabel={deleteAlbumFiles ? 'Delete album & files' : 'Delete album'}
         danger
       />
 

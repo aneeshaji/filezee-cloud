@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Clock, Copy, ExternalLink, KeyRound, Link2, Lock, Share2, Trash2 } from 'lucide-react';
+import { Check, Clock, Copy, ExternalLink, Eye, EyeOff, KeyRound, Link2, Lock, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { formatDateTime } from '../lib/format';
+import { generateStrongPassword } from '../lib/password';
 import type { Share } from '../lib/types';
 import { Modal } from './Modal';
 import { useToast } from './Toast';
@@ -34,6 +35,7 @@ export function ShareDialog({
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [expiry, setExpiry] = useState('never');
   const [customExpiry, setCustomExpiry] = useState('');
   const [allowDownload, setAllowDownload] = useState(true);
@@ -49,6 +51,7 @@ export function ShareDialog({
     if (!open) return;
     setTitle(target?.title ?? '');
     setPassword('');
+    setShowPassword(false);
     setExpiry('never');
     setCustomExpiry('');
     setAllowDownload(true);
@@ -260,8 +263,56 @@ export function ShareDialog({
           )}
 
           <div>
-            <label className="label" htmlFor="share-password">Password <span className="normal-case text-zinc-600">(optional)</span></label>
-            <input id="share-password" type="password" autoComplete="new-password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty for no password" />
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="label mb-0" htmlFor="share-password">Password <span className="normal-case text-zinc-600">(optional)</span></label>
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-indigo-400 hover:text-indigo-300"
+                onClick={() => {
+                  const pw = generateStrongPassword();
+                  setPassword(pw);
+                  setShowPassword(true);
+                }}
+              >
+                <Sparkles className="size-3" /> Generate strong password
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="share-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                className="input font-mono text-xs"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Leave empty for no password"
+              />
+              {password && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-icon shrink-0 border border-white/10"
+                    onClick={() => setShowPassword((v) => !v)}
+                    title={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon shrink-0 border border-white/10"
+                    onClick={async () => {
+                      const ok = await copyText(password);
+                      toast(ok ? 'Password copied' : 'Could not copy password', ok ? 'success' : 'error');
+                    }}
+                    title="Copy password"
+                    aria-label="Copy password"
+                  >
+                    <Copy className="size-4" />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/5 bg-zinc-950/40 px-3 py-2.5">
@@ -308,15 +359,36 @@ export function ShareDialog({
                       </button>
                     </div>
                     {editingPwId === share.id && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/5 pt-2">
                         <input
-                          type="password"
+                          type="text"
                           autoComplete="new-password"
-                          className="input h-8 min-w-0 flex-1 py-1 text-xs"
+                          className="input h-8 min-w-0 flex-1 py-1 font-mono text-xs"
                           value={editingPwValue}
                           onChange={(e) => setEditingPwValue(e.target.value)}
                           placeholder="New password (min 4 chars)"
                         />
+                        <button
+                          type="button"
+                          className="btn btn-secondary h-8 px-2 text-xs"
+                          onClick={() => setEditingPwValue(generateStrongPassword())}
+                          title="Generate strong password"
+                        >
+                          <Sparkles className="size-3.5 text-indigo-400" />
+                        </button>
+                        {editingPwValue && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary h-8 px-2 text-xs"
+                            onClick={async () => {
+                              const ok = await copyText(editingPwValue);
+                              toast(ok ? 'Password copied' : 'Could not copy', ok ? 'success' : 'error');
+                            }}
+                            title="Copy password"
+                          >
+                            <Copy className="size-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-primary h-8 px-2.5 text-xs"

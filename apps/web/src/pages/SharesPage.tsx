@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  EyeOff,
   File as FileIcon,
   Folder,
   KeyRound,
@@ -16,11 +17,13 @@ import {
   Lock,
   RefreshCw,
   Share2,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { formatDateTime, relativeTime } from '../lib/format';
+import { generateStrongPassword } from '../lib/password';
 import type { Share } from '../lib/types';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
@@ -43,6 +46,7 @@ export function SharesPage() {
   const [revoking, setRevoking] = useState(false);
   const [passwordTarget, setPasswordTarget] = useState<Share | null>(null);
   const [nextPassword, setNextPassword] = useState('');
+  const [showNextPassword, setShowNextPassword] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
   const sharesQuery = useQuery({
@@ -83,6 +87,7 @@ export function SharesPage() {
   const openPasswordModal = (share: Share) => {
     setPasswordTarget(share);
     setNextPassword('');
+    setShowNextPassword(false);
   };
 
   const savePassword = async (remove = false) => {
@@ -303,20 +308,59 @@ export function SharesPage() {
             ? 'Updating the password immediately requires visitors to unlock the link again.'
             : 'Require visitors to enter a password before viewing this link.'}
         </p>
-        <label className="label" htmlFor="edit-share-password">New password</label>
-        <input
-          id="edit-share-password"
-          type="password"
-          autoFocus
-          autoComplete="new-password"
-          className="input"
-          value={nextPassword}
-          onChange={(e) => setNextPassword(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && nextPassword.length >= 4) void savePassword(false);
-          }}
-          placeholder="At least 4 characters"
-        />
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <label className="label mb-0" htmlFor="edit-share-password">New password</label>
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-indigo-400 hover:text-indigo-300"
+            onClick={() => {
+              setNextPassword(generateStrongPassword());
+              setShowNextPassword(true);
+            }}
+          >
+            <Sparkles className="size-3" /> Generate strong password
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <input
+            id="edit-share-password"
+            type={showNextPassword ? 'text' : 'password'}
+            autoFocus
+            autoComplete="new-password"
+            className="input font-mono text-xs"
+            value={nextPassword}
+            onChange={(e) => setNextPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && nextPassword.length >= 4) void savePassword(false);
+            }}
+            placeholder="At least 4 characters"
+          />
+          {nextPassword && (
+            <>
+              <button
+                type="button"
+                className="btn-icon shrink-0 border border-white/10"
+                onClick={() => setShowNextPassword((v) => !v)}
+                title={showNextPassword ? 'Hide password' : 'Show password'}
+                aria-label={showNextPassword ? 'Hide password' : 'Show password'}
+              >
+                {showNextPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+              <button
+                type="button"
+                className="btn-icon shrink-0 border border-white/10"
+                onClick={async () => {
+                  const ok = await copyText(nextPassword);
+                  toast(ok ? 'Password copied' : 'Could not copy password', ok ? 'success' : 'error');
+                }}
+                title="Copy password"
+                aria-label="Copy password"
+              >
+                <Copy className="size-4" />
+              </button>
+            </>
+          )}
+        </div>
       </Modal>
 
       <ConfirmDialog

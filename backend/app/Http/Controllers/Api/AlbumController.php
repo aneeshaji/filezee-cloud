@@ -74,7 +74,15 @@ class AlbumController extends Controller
         if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
         $album = Album::where('owner_id', $user->id)->find($id);
         if (!$album) return response()->json(['error' => 'Not found'], 404);
-        $album->files()->detach();
+        $deleteFiles = $request->boolean('deleteFiles') || $request->boolean('delete_files');
+        if ($deleteFiles) {
+            $files = $album->files()->withTrashed()->where('owner_id', $user->id)->get();
+            foreach ($files as $file) {
+                $file->purge();
+            }
+        } else {
+            $album->files()->detach();
+        }
         Share::where('kind', 'album')->where('album_id', $album->id)->delete();
         $album->delete();
         return response()->json(['ok' => true]);
