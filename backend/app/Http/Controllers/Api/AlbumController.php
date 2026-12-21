@@ -28,7 +28,7 @@ class AlbumController extends Controller
                 'coverId' => $cover,
             ];
         });
-        return response()->json(['items' => $items]);
+        return response()->json(['albums' => $items]);
     }
 
     public function store(Request $request)
