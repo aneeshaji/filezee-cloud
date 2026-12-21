@@ -30,20 +30,10 @@ jobs:
           rm -rf backend/public/assets
           cp -r apps/web/dist/* backend/public/
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, intl, fileinfo, pdo_mysql, zip, bcmath
-          tools: composer:v2
-
-      - name: Install PHP deps
-        working-directory: backend
-        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
-
+      # vendor/ is not deployed: install PHP dependencies on the server manually.
       # The FTP session can be dropped by the cPanel server on long uploads
       # ("Server sent FIN packet unexpectedly"), so the first attempt is allowed
-      # to fail and a second attempt resumes from the sync state.
+      # to fail and a second attempt is retried.
       - name: Deploy to cPanel (FTP)
         id: deploy-ftp
         continue-on-error: true
@@ -56,6 +46,7 @@ jobs:
           local-dir: backend/
           server-dir: ${{ secrets.FTP_SERVER_DIR }}
           # Keep server-specific/runtime files safe. Do not delete uploads/.env on server.
+          # vendor/ is excluded; install PHP dependencies on the server manually.
           exclude: |
             **/.git*
             **/.git*/**
@@ -67,14 +58,7 @@ jobs:
             **/bootstrap/cache/**
             **/database/database.sqlite
             **/.phpunit.result.cache
-            **/vendor/**/tests/**
-            **/vendor/**/Tests/**
-            **/vendor/**/test/**
-            **/vendor/**/docs/**
-            **/vendor/**/examples/**
-            **/vendor/**/*.md
-            **/vendor/**/phpunit.xml*
-            **/vendor/**/.git*
+            **/vendor/**
 
       - name: Deploy to cPanel (FTP) retry
         if: steps.deploy-ftp.outcome == 'failure'
@@ -97,11 +81,4 @@ jobs:
             **/bootstrap/cache/**
             **/database/database.sqlite
             **/.phpunit.result.cache
-            **/vendor/**/tests/**
-            **/vendor/**/Tests/**
-            **/vendor/**/test/**
-            **/vendor/**/docs/**
-            **/vendor/**/examples/**
-            **/vendor/**/*.md
-            **/vendor/**/phpunit.xml*
-            **/vendor/**/.git*
+            **/vendor/**
