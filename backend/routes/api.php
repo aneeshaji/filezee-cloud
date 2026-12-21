@@ -60,7 +60,7 @@ Route::middleware([
     \Illuminate\Session\Middleware\StartSession::class,
 ])->group(function () {
     Route::get('/public/shares/{token}', [PublicShareController::class, 'showPublic']);
-    Route::post('/public/shares/{token}/unlock', [PublicShareController::class, 'unlock']);
+    Route::post('/public/shares/{token}/unlock', [PublicShareController::class, 'unlock'])->middleware('throttle:10,1');
     Route::post('/public/shares/{token}/lock', [PublicShareController::class, 'lock']);
     Route::get('/public/shares/{token}/files', [PublicShareController::class, 'publicFiles']);
     Route::get('/public/shares/{token}/files/{fileId}/thumb', [PublicShareController::class, 'publicFileThumb']);

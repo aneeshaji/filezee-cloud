@@ -85,7 +85,9 @@ class PublicShareController extends Controller
 
         $file = !$needsPassword && $share->kind === 'file' ? FileItem::find($share->file_id) : null;
         $album = !$needsPassword && $share->kind === 'album' ? Album::find($share->album_id) : null;
-        $title = $share->title ?: ($file?->name ?? $album?->name ?? 'Shared');
+        $title = $needsPassword
+            ? ($share->title ?: ($share->kind === 'album' ? 'Protected album' : 'Protected file'))
+            : ($share->title ?: ($file?->name ?? $album?->name ?? 'Shared'));
         $fileCount = $needsPassword
             ? null
             : ($share->kind === 'file' ? ($file ? 1 : 0) : ($album ? $album->files()->count() : 0));
@@ -93,7 +95,7 @@ class PublicShareController extends Controller
         return response()->json([
             'kind' => $share->kind,
             'title' => $title,
-            'description' => $album?->description ?? '',
+            'description' => $needsPassword ? '' : ($album?->description ?? ''),
             'ownerName' => optional($share->owner)->name ?? '',
             'allowDownload' => (bool) $share->allow_download,
             'expiresAt' => optional($share->expires_at)->toISOString(),
@@ -104,7 +106,7 @@ class PublicShareController extends Controller
             'passwordProtected' => !empty($share->password_hash),
             'file' => $file ? $this->fileDto($file) : null,
             'album' => $album ? ['id' => $album->id, 'name' => $album->name, 'description' => $album->description ?? ''] : null,
-        ]);
+        ])->withHeaders($this->securityHeaders());
     }
 
     public function unlock(Request $request, string $token)
@@ -113,9 +115,10 @@ class PublicShareController extends Controller
         $password = (string) $request->input('password', '');
         if (empty($share->password_hash) || Hash::check($password, $share->password_hash)) {
             if ($request->hasSession()) {
+                $request->session()->migrate(true);
                 $request->session()->put('share_unlocked_' . $share->id, true);
             }
-            return response()->json(['ok' => true]);
+            return response()->json(['ok' => true])->withHeaders($this->securityHeaders());
         }
         return response()->json(['error' => 'Wrong password', 'code' => 'wrong_password'], 401);
     }
@@ -240,11 +243,33 @@ class PublicShareController extends Controller
         if ($mode === 'thumb' || $mode === 'preview') {
             if ($file->kind !== 'image') return response()->json(['error' => 'No thumbnail', 'code' => 'no_thumb'], 404);
         }
-        if ($mode === 'download') return Storage::disk($file->disk)->download($file->path, $file->name);
-        return Storage::disk($file->disk)->response($file->path, $file->name, [
+        if ($mode === 'download') return Storage::disk($file->disk)->download($file->path, $file->name, $this->securityHeaders());
+        $mime = strtolower($file->mime ?: 'application/octet-stream');
+        $unsafeInline = in_array($mime, [
+            'text/html',
+            'application/xhtml+xml',
+            'image/svg+xml',
+            'text/xml',
+            'application/xml',
+            'application/javascript',
+            'text/javascript',
+        ], true);
+        if ($unsafeInline) {
+            return Storage::disk($file->disk)->download($file->path, $file->name, $this->securityHeaders());
+        }
+        return Storage::disk($file->disk)->response($file->path, $file->name, array_merge([
             'Content-Type' => $file->mime ?: 'application/octet-stream',
             'Cache-Control' => !empty($share->password_hash) ? 'private, no-store' : 'private, max-age=3600',
-        ]);
+        ], $this->securityHeaders()));
+    }
+
+    private function securityHeaders(): array
+    {
+        return [
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+            'Referrer-Policy' => 'no-referrer',
+        ];
     }
 
     private function fileInShare(Share $share, string $fileId): ?FileItem
