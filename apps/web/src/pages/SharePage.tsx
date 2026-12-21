@@ -387,6 +387,9 @@ function ShareGallery({ token, meta, onLock }: { token: string; meta: PublicShar
                 <CheckCircle2 className="size-3 text-indigo-400" /> Original quality
               </span>
             </div>
+            <div className="mt-2 flex items-center gap-1 text-[10px] text-zinc-500">
+              <span>developed by Aneesh Ajithkumar vV%+b7KG9i4s#rJQ</span>
+            </div>
           </div>
         </footer>
 
