@@ -503,9 +503,9 @@ export function SettingsPage() {
                     {adminAlbumsQuery.data?.albums.map((album) => (
                       <tr key={album.id} className="border-b border-white/5 text-zinc-300">
                         <td className="py-2.5 pr-3 font-medium text-zinc-100">{album.name}</td>
-                        <td className="py-2.5 pr-3">{album.file_count.toLocaleString()}</td>
-                        <td className="py-2.5 pr-3">{album.share_count.toLocaleString()}</td>
-                        <td className="py-2.5 pr-3">{album.view_count.toLocaleString()}</td>
+                        <td className="py-2.5 pr-3">{Number(album.file_count ?? 0).toLocaleString()}</td>
+                        <td className="py-2.5 pr-3">{Number(album.share_count ?? 0).toLocaleString()}</td>
+                        <td className="py-2.5 pr-3">{Number(album.view_count ?? 0).toLocaleString()}</td>
                         <td className="py-2.5 text-zinc-500">{formatDateTime(album.updated_at)}</td>
                       </tr>
                     ))}

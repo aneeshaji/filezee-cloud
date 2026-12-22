@@ -8,7 +8,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { MapPage } from './pages/MapPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { PeoplePage } from './pages/PeoplePage';
+import { UsersPage } from './pages/UsersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SharePage } from './pages/SharePage';
 import { SharesPage } from './pages/SharesPage';
@@ -78,7 +78,7 @@ export function App() {
           <Route path="favorites" element={<LibraryPage title="Favorites" preset={{ favorite: true }} />} />
           <Route path="albums" element={<AlbumsPage />} />
           <Route path="albums/:albumId" element={<AlbumDetailRoute />} />
-          <Route path="people" element={<PeoplePage />} />
+          <Route path="users" element={<UsersPage />} />
           <Route path="map" element={<MapPage />} />
           <Route path="shares" element={<SharesPage />} />
           <Route path="trash" element={<TrashPage />} />

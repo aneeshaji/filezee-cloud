@@ -35,11 +35,11 @@ const NAV_MAIN = [
 
 const NAV_ORGANIZE = [
   { to: '/albums', label: 'Albums', icon: Folder },
-  { to: '/people', label: 'People', icon: Users },
   { to: '/map', label: 'Map', icon: MapIcon },
 ];
 
 const NAV_MANAGE = [
+  { to: '/users', label: 'Users', icon: Users },
   { to: '/shares', label: 'Shared links', icon: Link2 },
   { to: '/trash', label: 'Trash', icon: Trash2 },
 ];
@@ -132,7 +132,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <div>
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">Manage</div>
           <div className="space-y-0.5">
-            {NAV_MANAGE.map((item) => (
+            {NAV_MANAGE.filter((item) => item.to !== '/users' || me?.role === 'admin' || Boolean((me as any)?.is_admin)).map((item) => (
               <NavItem key={item.to} {...item} onNavigate={onNavigate} />
             ))}
           </div>
