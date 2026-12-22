@@ -112,21 +112,19 @@ export function AlbumsPage() {
               className="group card cursor-pointer overflow-hidden outline-none transition hover:border-white/15 hover:bg-zinc-900 focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
               <div className="relative aspect-[16/10] overflow-hidden bg-gradient-to-br from-zinc-800 to-zinc-900">
-                {album.cover_id ? (
-                  <img
-                    src={media.thumb(album.cover_id)}
-                    alt=""
-                    loading="lazy"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center">
-                    <Folder className="size-10 text-zinc-700" />
-                  </div>
-                )}
+                <img
+                  src={album.cover_id ? media.thumb(album.cover_id) : '/album-placeholder.svg'}
+                  alt=""
+                  loading="lazy"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.dataset.fallbackApplied) return;
+                    img.dataset.fallbackApplied = '1';
+                    img.src = '/album-placeholder.svg';
+                    img.style.objectFit = 'cover';
+                  }}
+                  className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
+                />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
                 <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition group-hover:opacity-100">
                   <button
