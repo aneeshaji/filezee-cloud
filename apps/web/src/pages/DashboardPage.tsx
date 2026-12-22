@@ -83,7 +83,7 @@ export function DashboardPage() {
                 <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
                   {recent.map((file) => (
                     <Link key={file.id} to={file.kind === 'video' ? '/videos' : file.kind === 'image' ? '/photos' : '/'} className="group relative aspect-square overflow-hidden rounded-lg bg-zinc-900">
-                      {file.has_thumb ? (
+                      {file.hasThumb ? (
                         <img src={media.thumb(file.id)} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-zinc-600">
@@ -99,7 +99,7 @@ export function DashboardPage() {
               )}
               {recent.length > 0 && (
                 <div className="mt-2 text-[11px] text-zinc-500">
-                  Last upload {relativeTime(recent[0]?.created_at) || 'recently'} · {pluralize(totals?.files ?? 0, 'file')} total
+                  Last upload {relativeTime(recent[0]?.createdAt) || 'recently'} · {pluralize(totals?.files ?? 0, 'file')} total
                 </div>
               )}
             </div>
