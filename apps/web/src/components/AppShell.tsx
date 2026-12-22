@@ -140,14 +140,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       <div className="border-t border-white/5 p-3">
         <NavItem to="/settings" label="Settings" icon={Settings} onNavigate={onNavigate} />
         <div className="mt-1 flex items-center gap-2.5 rounded-lg px-2 py-2">
-          <a
-            href="http://aneeshajithkumar.online/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block text-[10px] text-indigo-400 underline hover:text-indigo-300"
-          >
-            developed by Aneesh Ajithkumar
-          </a>
+          <span className="text-[10px] text-zinc-500">developed by Aneesh Ajithkumar</span>
           <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 to-zinc-800 text-xs font-semibold text-zinc-200 ring-1 ring-white/10">
             {initials(me?.name || me?.email || '?')}
           </div>
