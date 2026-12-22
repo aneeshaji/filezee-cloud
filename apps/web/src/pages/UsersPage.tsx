@@ -11,7 +11,8 @@ type AdminUser = { id: string; name: string; email: string; role: 'admin' | 'use
 export function UsersPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const me = useMe().data?.user;
+  const meQuery = useMe();
+  const me = meQuery.data?.user;
   const isAdmin = me?.role === 'admin' || Boolean((me as unknown as { is_admin?: boolean } | undefined)?.is_admin);
 
   const usersQuery = useQuery({
@@ -68,6 +69,9 @@ export function UsersPage() {
     }
   };
 
+  if (meQuery.isLoading) {
+    return <div className="flex justify-center py-20"><Loader2 className="size-7 animate-spin text-indigo-400" /></div>;
+  }
   if (!isAdmin) {
     return (
       <div className="px-3 pb-10 sm:px-5">
