@@ -46,6 +46,29 @@ class SettingsController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function albumStats(Request $request)
+    {
+        $user = $request->user();
+        if (!$user || !$user->isAdmin()) return response()->json(['message' => 'Admin access required.'], 403);
+
+        $albums = \App\Models\Album::withCount('files')->orderByDesc('updated_at')->get();
+        $items = $albums->map(function ($album) {
+            $shareViews = (int) \App\Models\Share::where('album_id', $album->id)->sum('view_count');
+            $shareCount = (int) \App\Models\Share::where('album_id', $album->id)->count();
+            return [
+                'id' => $album->id,
+                'name' => $album->name,
+                'file_count' => (int) $album->files_count,
+                'share_count' => $shareCount,
+                'view_count' => $shareViews,
+                'created_at' => optional($album->created_at)->toISOString(),
+                'updated_at' => optional($album->updated_at)->toISOString(),
+            ];
+        });
+
+        return response()->json(['albums' => $items]);
+    }
+
     public function stats(Request $request)
     {
         return response()->json([

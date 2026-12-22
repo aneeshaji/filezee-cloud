@@ -124,6 +124,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/shares/{id}', [PublicShareController::class, 'destroy']);
 
     Route::patch('/settings', [SettingsController::class, 'updateSettings']);
+    Route::get('/admin/albums/stats', [SettingsController::class, 'albumStats']);
 
     // Friend-permission share links
     Route::get('/share-links', [ShareLinkController::class, 'index']);

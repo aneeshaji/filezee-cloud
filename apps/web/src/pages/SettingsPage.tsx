@@ -6,6 +6,7 @@ import {
   CircleSlash,
   Database,
   Film,
+  FolderOpen,
   HardDrive,
   KeyRound,
   Loader2,
@@ -108,6 +109,11 @@ export function SettingsPage() {
   const statsQuery = useQuery({
     queryKey: ['stats'],
     queryFn: () => api<Stats>('/api/stats'),
+  });
+  const adminAlbumsQuery = useQuery({
+    queryKey: ['admin-album-stats'],
+    queryFn: () => api<{ albums: { id: string; name: string; file_count: number; share_count: number; view_count: number; updated_at: string }[] }>('/api/admin/albums/stats'),
+    enabled: isAdmin,
   });
 
   // Profile
@@ -404,6 +410,47 @@ export function SettingsPage() {
                   </button>
                 </div>
               </form>
+            )}
+          </Section>
+        )}
+
+        {isAdmin && (
+          <Section icon={FolderOpen} title="Album analytics" description="Per-album counts and share view totals (admin only).">
+            {adminAlbumsQuery.isLoading ? (
+              <div className="flex justify-center py-6">
+                <Loader2 className="size-5 animate-spin text-indigo-400" />
+              </div>
+            ) : adminAlbumsQuery.isError ? (
+              <div className="text-sm text-red-300">{(adminAlbumsQuery.error as Error).message}</div>
+            ) : (adminAlbumsQuery.data?.albums?.length ?? 0) === 0 ? (
+              <div className="rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-sm text-zinc-500">
+                No albums yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-zinc-500">
+                      <th className="py-2 pr-3 font-medium">Album</th>
+                      <th className="py-2 pr-3 font-medium">Files</th>
+                      <th className="py-2 pr-3 font-medium">Shares</th>
+                      <th className="py-2 pr-3 font-medium">Views</th>
+                      <th className="py-2 font-medium">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {adminAlbumsQuery.data?.albums.map((album) => (
+                      <tr key={album.id} className="border-b border-white/5 text-zinc-300">
+                        <td className="py-2.5 pr-3 font-medium text-zinc-100">{album.name}</td>
+                        <td className="py-2.5 pr-3">{album.file_count.toLocaleString()}</td>
+                        <td className="py-2.5 pr-3">{album.share_count.toLocaleString()}</td>
+                        <td className="py-2.5 pr-3">{album.view_count.toLocaleString()}</td>
+                        <td className="py-2.5 text-zinc-500">{formatDateTime(album.updated_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </Section>
         )}
