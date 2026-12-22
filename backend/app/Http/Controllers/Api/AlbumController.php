@@ -19,6 +19,8 @@ class AlbumController extends Controller
         $items = $albums->map(function (Album $a) {
             $count = $a->files()->count();
             $cover = $a->cover_file_id ?: $a->files()->orderByPivot('position')->value('files.id');
+            $shareViews = (int) \App\Models\Share::where('album_id', $a->id)->sum('view_count');
+            $shareCount = (int) \App\Models\Share::where('album_id', $a->id)->count();
             return [
                 'id' => $a->id,
                 'name' => $a->name,
@@ -27,6 +29,8 @@ class AlbumController extends Controller
                 'updated_at' => optional($a->updated_at)->toISOString(),
                 'file_count' => $count,
                 'cover_id' => $cover,
+                'share_count' => $shareCount,
+                'view_count' => $shareViews,
             ];
         });
         return response()->json(['albums' => $items]);

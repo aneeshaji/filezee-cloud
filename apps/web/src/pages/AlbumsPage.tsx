@@ -158,6 +158,10 @@ export function AlbumsPage() {
                 <div className="mt-0.5 text-xs text-zinc-500">
                   {pluralize(album.file_count, 'item')} · updated {relativeTime(album.updated_at) || 'recently'}
                 </div>
+                <div className="mt-1 text-[11px] text-zinc-500">
+                  {Number(album.view_count ?? 0).toLocaleString()} views
+                  {typeof album.share_count === 'number' ? ` · ${album.share_count.toLocaleString()} shares` : ''}
+                </div>
               </div>
             </div>
           ))}

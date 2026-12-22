@@ -63,6 +63,8 @@ export type Album = {
   file_count: number;
   created_at: string;
   updated_at: string;
+  share_count?: number;
+  view_count?: number;
 };
 
 export type AlbumDetail = {
