@@ -392,7 +392,7 @@ function ShareGallery({ token, meta, onLock }: { token: string; meta: PublicShar
                 href="http://aneeshajithkumar.online/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline text-indigo-400 hover:text-indigo-300"
+                className="inline-block text-[10px] text-indigo-400 underline hover:text-indigo-300"
               >
                 developed by Aneesh Ajithkumar
               </a>
