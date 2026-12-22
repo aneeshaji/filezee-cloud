@@ -23,10 +23,10 @@ class AlbumController extends Controller
                 'id' => $a->id,
                 'name' => $a->name,
                 'description' => $a->description ?? '',
-                'createdAt' => optional($a->created_at)->toISOString(),
-                'updatedAt' => optional($a->updated_at)->toISOString(),
-                'fileCount' => $count,
-                'coverId' => $cover,
+                'created_at' => optional($a->created_at)->toISOString(),
+                'updated_at' => optional($a->updated_at)->toISOString(),
+                'file_count' => $count,
+                'cover_id' => $cover,
             ];
         });
         return response()->json(['albums' => $items]);
