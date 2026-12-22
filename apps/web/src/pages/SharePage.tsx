@@ -388,7 +388,7 @@ function ShareGallery({ token, meta, onLock }: { token: string; meta: PublicShar
               </span>
             </div>
             <div className="mt-2 flex items-center gap-1 text-[10px] text-zinc-500">
-              Aneesh ajithkumar
+              Developed by Aneesh ajithkumar
             </div>
           </div>
         </footer>
