@@ -71,21 +71,78 @@ class SettingsController extends Controller
 
     public function stats(Request $request)
     {
+        $user = $this->user($request);
+        if (!$user) {
+            return response()->json([
+                'totals' => [
+                    'files' => 0, 'images' => 0, 'videos' => 0, 'audio' => 0, 'other' => 0,
+                    'favorites' => 0, 'processing' => 0, 'trash' => 0, 'bytes' => 0, 'trash_bytes' => 0,
+                    'albums' => 0, 'tags' => 0, 'persons' => 0, 'shares' => 0,
+                ],
+                'recent' => [],
+                'capabilities' => ['ffmpeg' => false, 'ffprobe' => false, 'videoThumbnails' => false, 'hls' => false],
+                'queue' => [],
+            ]);
+        }
+
+        $files = \App\Models\FileItem::where('owner_id', $user->id);
+        $trashed = \App\Models\FileItem::onlyTrashed()->where('owner_id', $user->id);
+
+        $totals = [
+            'files' => (clone $files)->count(),
+            'images' => (clone $files)->where('kind', 'image')->count(),
+            'videos' => (clone $files)->where('kind', 'video')->count(),
+            'audio' => (clone $files)->where('kind', 'audio')->count(),
+            'other' => (clone $files)->whereNotIn('kind', ['image', 'video', 'audio'])->count(),
+            'favorites' => (clone $files)->where('favorite', true)->count(),
+            'processing' => (clone $files)->where('status', 'processing')->count(),
+            'trash' => (clone $trashed)->count(),
+            'bytes' => (int) ((clone $files)->sum('size') ?? 0),
+            'trash_bytes' => (int) ((clone $trashed)->sum('size') ?? 0),
+            'albums' => (int) \App\Models\Album::where('owner_id', $user->id)->count(),
+            'tags' => (int) \App\Models\Tag::where('owner_id', $user->id)->count(),
+            'persons' => (int) \App\Models\Person::where('owner_id', $user->id)->count(),
+            'shares' => (int) \App\Models\Share::where('owner_id', $user->id)->count(),
+        ];
+
+        $recent = (clone $files)->orderByDesc('created_at')->limit(12)->get()->map(function ($f) {
+            return [
+                'id' => $f->id,
+                'owner_id' => $f->owner_id,
+                'name' => $f->name,
+                'original_name' => $f->original_name,
+                'kind' => $f->kind,
+                'mime' => $f->mime,
+                'size' => (int) $f->size,
+                'width' => $f->width,
+                'height' => $f->height,
+                'duration_ms' => $f->duration_ms,
+                'taken_at' => optional($f->taken_at)->toISOString(),
+                'created_at' => optional($f->created_at)->toISOString(),
+                'updated_at' => optional($f->updated_at)->toISOString(),
+                'favorite' => (bool) $f->favorite,
+                'status' => $f->status ?? 'ready',
+                'has_thumb' => !empty($f->thumb_path),
+                'has_preview' => !empty($f->preview_path),
+            ];
+        })->values();
+
         return response()->json([
-            'totals' => [
-                'files' => 0, 'images' => 0, 'videos' => 0, 'audio' => 0, 'other' => 0,
-                'favorites' => 0, 'processing' => 0, 'trash' => 0, 'bytes' => 0, 'trash_bytes' => 0,
-                'albums' => 0, 'tags' => 0, 'persons' => 0, 'shares' => 0,
-            ],
-            'recent' => [],
-            'capabilities' => [
-                'ffmpeg' => false,
-                'ffprobe' => false,
-                'videoThumbnails' => false,
-                'hls' => false,
-            ],
+            'totals' => $totals,
+            'recent' => $recent,
+            'capabilities' => ['ffmpeg' => false, 'ffprobe' => false, 'videoThumbnails' => false, 'hls' => false],
             'queue' => [],
         ]);
+    }
+
+    private function user(Request $request)
+    {
+        $user = $request->user();
+        if (!$user && $request->bearerToken()) {
+            $accessToken = \Laravel\Sanctum\PersonalAccessToken::findToken($request->bearerToken());
+            $user = $accessToken?->tokenable;
+        }
+        return $user;
     }
 
     public function map(Request $request)

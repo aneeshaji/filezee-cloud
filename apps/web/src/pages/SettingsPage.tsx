@@ -118,6 +118,11 @@ export function SettingsPage() {
     queryFn: () => api<{ albums: { id: string; name: string; file_count: number; share_count: number; view_count: number; updated_at: string }[] }>('/api/admin/albums/stats'),
     enabled: isAdmin,
   });
+  const adminUsersQuery = useQuery({
+    queryKey: ['admin-users'],
+    queryFn: () => api<{ users: Array<{ id: string; name: string; email: string; role: 'admin' | 'user'; created_at?: string; last_login_at?: string | null }> }>('/api/admin/users'),
+    enabled: isAdmin,
+  });
 
   // Profile
   const [name, setName] = useState('');
@@ -224,6 +229,11 @@ export function SettingsPage() {
   const [appName, setAppName] = useState('');
   const [allowRegistration, setAllowRegistration] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'admin' | 'user'>('user');
+  const [userBusy, setUserBusy] = useState<string | null>(null);
   const settings = settingsQuery.data;
   useEffect(() => {
     if (settings) {
@@ -254,6 +264,54 @@ export function SettingsPage() {
       toast((error as Error).message, 'error');
     } finally {
       setAdminBusy(false);
+    }
+  };
+
+  const createUser = async (e: FormEvent) => {
+    e.preventDefault();
+    setUserBusy('create');
+    try {
+      await api('/api/admin/users', {
+        method: 'POST',
+        body: { name: newUserName.trim(), email: newUserEmail.trim(), password: newUserPassword, role: newUserRole },
+      });
+      setNewUserName('');
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setNewUserRole('user');
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      toast('User created', 'success');
+    } catch (error) {
+      toast((error as Error).message, 'error');
+    } finally {
+      setUserBusy(null);
+    }
+  };
+
+  const updateUserRole = async (id: string, role: 'admin' | 'user') => {
+    setUserBusy(id);
+    try {
+      await api(`/api/admin/users/${id}`, { method: 'PATCH', body: { role } });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      toast('User updated', 'success');
+    } catch (error) {
+      toast((error as Error).message, 'error');
+    } finally {
+      setUserBusy(null);
+    }
+  };
+
+  const deleteUser = async (id: string) => {
+    if (!window.confirm('Delete this user? This cannot be undone.')) return;
+    setUserBusy(id);
+    try {
+      await api(`/api/admin/users/${id}`, { method: 'DELETE' });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      toast('User deleted', 'success');
+    } catch (error) {
+      toast((error as Error).message, 'error');
+    } finally {
+      setUserBusy(null);
     }
   };
 
@@ -455,6 +513,89 @@ export function SettingsPage() {
                 </table>
               </div>
             )}
+          </Section>
+        )}
+
+        {isAdmin && (
+          <Section icon={UserIcon} title="User management" description="Create and manage user accounts (admin only).">
+            <form onSubmit={createUser} className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="new-user-name">Name</label>
+                <input id="new-user-name" className="input" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} placeholder="Full name" required />
+              </div>
+              <div>
+                <label className="label" htmlFor="new-user-email">Email</label>
+                <input id="new-user-email" type="email" className="input" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} placeholder="user@example.com" required />
+              </div>
+              <div>
+                <label className="label" htmlFor="new-user-password">Password</label>
+                <input id="new-user-password" type="password" className="input" value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} placeholder="Min 8 characters" minLength={8} required />
+              </div>
+              <div>
+                <label className="label" htmlFor="new-user-role">Role</label>
+                <select id="new-user-role" className="input" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value as 'admin' | 'user')}>
+                  <option value="user">User</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2 flex justify-end">
+                <button type="submit" className="btn btn-primary h-9" disabled={userBusy === 'create'}>
+                  {userBusy === 'create' ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                  Create user
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-4 overflow-x-auto">
+              {adminUsersQuery.isLoading ? (
+                <div className="flex justify-center py-6"><Loader2 className="size-5 animate-spin text-indigo-400" /></div>
+              ) : adminUsersQuery.isError ? (
+                <div className="text-sm text-red-300">{(adminUsersQuery.error as Error).message}</div>
+              ) : (
+                <table className="w-full min-w-[620px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-zinc-500">
+                      <th className="py-2 pr-3 font-medium">Name</th>
+                      <th className="py-2 pr-3 font-medium">Email</th>
+                      <th className="py-2 pr-3 font-medium">Role</th>
+                      <th className="py-2 pr-3 font-medium">Created</th>
+                      <th className="py-2 font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(adminUsersQuery.data?.users ?? []).map((u) => (
+                      <tr key={u.id} className="border-b border-white/5 text-zinc-300">
+                        <td className="py-2.5 pr-3 font-medium text-zinc-100">{u.name}</td>
+                        <td className="py-2.5 pr-3 text-zinc-400">{u.email}</td>
+                        <td className="py-2.5 pr-3">
+                          <select
+                            className="input h-8 w-28 py-0 text-xs"
+                            value={u.role}
+                            disabled={userBusy === u.id}
+                            onChange={(e) => updateUserRole(u.id, e.target.value as 'admin' | 'user')}
+                          >
+                            <option value="user">User</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        </td>
+                        <td className="py-2.5 pr-3 text-zinc-500">{formatDateTime(u.created_at) || '—'}</td>
+                        <td className="py-2.5">
+                          <button
+                            type="button"
+                            className="btn btn-ghost h-8 px-2 text-xs text-red-300 hover:bg-red-500/15 hover:text-red-200"
+                            disabled={userBusy === u.id || u.id === me?.id}
+                            onClick={() => deleteUser(u.id)}
+                          >
+                            {userBusy === u.id ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </Section>
         )}
 

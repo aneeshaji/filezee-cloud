@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AlbumController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\FileController;
@@ -125,6 +126,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::patch('/settings', [SettingsController::class, 'updateSettings']);
     Route::get('/admin/albums/stats', [SettingsController::class, 'albumStats']);
+
+    Route::get('/admin/users', [AdminUserController::class, 'index']);
+    Route::post('/admin/users', [AdminUserController::class, 'store']);
+    Route::patch('/admin/users/{id}', [AdminUserController::class, 'update']);
+    Route::delete('/admin/users/{id}', [AdminUserController::class, 'destroy']);
 
     // Friend-permission share links
     Route::get('/share-links', [ShareLinkController::class, 'index']);

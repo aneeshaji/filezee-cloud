@@ -4,6 +4,7 @@ import { useMe } from './lib/auth';
 import { AppShell } from './components/AppShell';
 import { AlbumsPage } from './pages/AlbumsPage';
 import { AuthPage } from './pages/AuthPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { MapPage } from './pages/MapPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -71,6 +72,7 @@ export function App() {
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route index element={<LibraryPage title="All files" />} />
+          <Route path="dashboard" element={<DashboardPage />} />
           <Route path="photos" element={<LibraryPage title="Photos" preset={{ kind: 'image' }} />} />
           <Route path="videos" element={<LibraryPage title="Videos" preset={{ kind: 'video' }} />} />
           <Route path="favorites" element={<LibraryPage title="Favorites" preset={{ favorite: true }} />} />

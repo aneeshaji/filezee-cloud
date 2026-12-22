@@ -103,7 +103,12 @@ export const FileTile = memo(function FileTile({
       )}
 
       {showThumb && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent opacity-0 transition group-hover:opacity-100" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent px-2 pb-1.5 pt-8 opacity-100 transition">
+          <div className="truncate text-[10px] font-medium text-white/95">{file.name}</div>
+          <div className="truncate text-[9px] text-white/70">
+            {file.taken_at ? new Date(file.taken_at).toLocaleDateString() : formatBytes(file.size)}
+          </div>
+        </div>
       )}
 
       {file.kind === 'video' && (

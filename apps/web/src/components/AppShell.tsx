@@ -7,6 +7,7 @@ import {
   Heart,
   Image as ImageIcon,
   Images,
+  LayoutDashboard,
   Link2,
   LogOut,
   Map as MapIcon,
@@ -25,6 +26,7 @@ import type { Bootstrap } from '../lib/types';
 import { UploadProvider, useUpload } from './Uploader';
 
 const NAV_MAIN = [
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/', label: 'Library', icon: Images, end: true },
   { to: '/photos', label: 'Photos', icon: ImageIcon },
   { to: '/videos', label: 'Videos', icon: Film },
