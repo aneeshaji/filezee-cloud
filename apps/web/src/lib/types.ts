@@ -43,6 +43,7 @@ export type FileItem = {
   error: string | null;
   tags: Tag[];
   persons: { id: string; name: string }[];
+  albums?: { id: string; name: string }[];
 };
 
 export type FileDetail = FileItem & { albums: { id: string; name: string }[]; hash?: string };

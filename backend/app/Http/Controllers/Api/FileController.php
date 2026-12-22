@@ -16,7 +16,7 @@ class FileController extends Controller
         $user = $this->user($request);
         if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
 
-        $q = FileItem::query()->where('owner_id', $user->id);
+        $q = FileItem::query()->where('owner_id', $user->id)->with(['albums:id,name']);
         if ($request->boolean('trashed')) $q->onlyTrashed();
         if ($request->filled('kind')) $q->where('kind', $request->string('kind'));
         if ($request->boolean('favorite')) $q->where('favorite', true);
@@ -56,7 +56,7 @@ class FileController extends Controller
     {
         $user = $this->user($request);
         if (!$user) return response()->json(['message' => 'Unauthenticated.'], 401);
-        $file = FileItem::withTrashed()->where('owner_id', $user->id)->find($id);
+        $file = FileItem::withTrashed()->where('owner_id', $user->id)->with(['albums:id,name'])->find($id);
         if (!$file) return response()->json(['error' => 'File not found', 'code' => 'not_found'], 404);
         return response()->json($this->dto($file, true));
     }
@@ -492,7 +492,7 @@ class FileController extends Controller
             'description' => $f->description ?? '',
             'tags' => [],
             'persons' => [],
-            'albums' => [],
+            'albums' => $f->relationLoaded('albums') ? $f->albums->map(fn ($a) => ['id' => $a->id, 'name' => $a->name])->values()->all() : [],
             'camera' => null,
             'lens' => null,
             'iso' => null,
