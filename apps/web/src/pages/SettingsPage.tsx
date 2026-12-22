@@ -96,7 +96,7 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const meQuery = useMe();
   const me = meQuery.data?.user;
-  const isAdmin = me?.role === 'admin';
+  const isAdmin = me?.role === 'admin' || Boolean((me as unknown as { is_admin?: boolean } | undefined)?.is_admin);
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
