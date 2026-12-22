@@ -371,31 +371,37 @@ function ShareGallery({ token, meta, onLock }: { token: string; meta: PublicShar
           )}
         </main>
 
-        <footer className="relative border-t border-white/10 bg-zinc-950/70 py-5 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-xs text-zinc-400 sm:flex-row sm:px-6">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-4 text-indigo-400" />
-              <span className="font-medium text-zinc-200">Filezee</span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-500">Private Cloud Sharing</span>
+        <footer className="relative border-t border-white/10 bg-zinc-950/70 py-6 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 text-center sm:flex-row sm:justify-between sm:text-left sm:px-6">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-indigo-500/15">
+                <ShieldCheck className="size-4 text-indigo-400" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-zinc-200">Filezee</div>
+                <div className="text-[11px] text-zinc-500">Private Cloud Sharing</div>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-zinc-500">
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/5 bg-white/[0.03] px-2.5 py-1">
-                <Lock className="size-3 text-emerald-400" /> Private access
+            
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-emerald-300">
+                <Lock className="size-3" /> Private access
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/5 bg-white/[0.03] px-2.5 py-1">
-                <CheckCircle2 className="size-3 text-indigo-400" /> Original quality
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/20 bg-indigo-500/10 px-3 py-1 text-indigo-300">
+                <CheckCircle2 className="size-3" /> Original quality
               </span>
             </div>
-            <div className="mt-2 flex items-center gap-1 text-[10px] text-zinc-500">
+            
+            <div className="text-[11px] text-zinc-500">
+              Developed by{' '}
               <a
-  href="http://aneeshajithkumar.online/"
-  target="_blank"
-  rel="noopener noreferrer"
-  className="underline text-indigo-400 hover:text-indigo-300 text-[10px] text-zinc-500"
->
-  Developed by Aneesh ajithkumar
-</a>
+                href="http://aneeshajithkumar.online/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-indigo-400 underline-offset-2 hover:text-indigo-300 hover:underline"
+              >
+                Aneesh ajithkumar
+              </a>
             </div>
           </div>
         </footer>
